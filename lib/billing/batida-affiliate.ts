@@ -75,3 +75,25 @@ export async function createPingAffiliateCheckout(input: {
   }
   return { id: checkout.providerId, url: url.href };
 }
+
+export async function registerBatidaPurchase(input: {
+  code?: string;
+  verifiedEmail?: string;
+  orderId: string;
+  offer: string;
+  expectedPriceCents: number;
+  dueOn: string;
+  mode: "production" | "sandbox";
+}) {
+  if (!input.code && !input.verifiedEmail) return;
+  const secret = process.env.BATIDA_AFFILIATE_CHECKOUT_SECRET;
+  if (!secret) throw new Error("affiliate_registration_unavailable");
+  const response = await fetch("https://www.batidamedia.app/api/afiliados/registro/ping-chat", {
+    method: "POST", redirect: "error", cache: "no-store",
+    signal: AbortSignal.timeout(4_500),
+    headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (response.status === 204 || response.status === 404) return;
+  throw new Error("affiliate_registration_unavailable");
+}
