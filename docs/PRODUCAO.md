@@ -64,6 +64,13 @@ Valores ficam só na Vercel e no host do worker, nunca no repositório nem no ch
 
 Depois de configurar: `GET /api/health` deve responder `status: ok` com `worker.healthy: true`.
 
+## Sitemap público
+
+`/sitemap.xml` lista as páginas institucionais e os modelos públicos de campanha.
+`/robots.txt` aponta para esse arquivo. Os dois usam a origem de `NEXTAUTH_URL`.
+Depois do deploy, confira o HTTP 200 e o domínio dos URLs no XML antes de enviar
+`https://www.pingchatbr.app/sitemap.xml` na propriedade do Search Console.
+
 ## 4. Autenticação restrita
 
 - `ALLOWED_EMAILS` com a lista exata de quem pode entrar. Sem ela, qualquer pessoa que chegue à
