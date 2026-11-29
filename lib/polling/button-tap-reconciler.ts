@@ -203,7 +203,12 @@ export async function reconcileButtonTaps(
           } else {
             const seenKey = `keyword_dm_seen:${account.instagramId}:${message.id}`;
             if (await redis.exists(seenKey)) continue;
-            ownedStories ??= await getActiveInstagramStories(context.accessToken, account.instagramId, signal);
+            ownedStories ??= await getActiveInstagramStories(context.accessToken, account.instagramId).catch(() => {
+              // A failure on the Stories edge must not stop this account's DM
+              // and button recovery or put its conversations into cooldown.
+              result.errors += 1;
+              return [];
+            });
             const publicStoryId = publicStoryIdFromOwnedMedia(ownedStories, providerStoryId);
             if (matchesCampaign(publicStoryId)) storyId = publicStoryId;
           }
@@ -229,8 +234,10 @@ export async function reconcileButtonTaps(
         const claim = randomUUID();
         if (await redis.set(seenKey, claim, "EX", PENDING_TTL_SECONDS, "NX") !== "OK") continue;
 
+        let enqueued = true;
         try {
-          if (candidate) await getDMQueue().add(
+          const queue = getDMQueue();
+          if (candidate) await queue.add(
             POSTBACK_JOB_NAME,
             {
               instagramAccountId: account.instagramId,
@@ -242,20 +249,25 @@ export async function reconcileButtonTaps(
             },
             // Same job identity as the webhook when Meta supplies the same mid.
             { jobId: `postback_${account.instagramId}_${userId}_${message.id.replace(/:/g, "_")}` }
-          ); else await getDMQueue().add(
-            MESSAGE_JOB_NAME,
-            {
-              instagramAccountId: account.instagramId,
-              accountConnectionId: account.id,
-              senderId: userId,
-              messageId: message.id,
-              messageText: messageText!,
-              messageSentAt: sentAt.getTime(),
-              ...(storyId ? { storyId } : {}),
-              recoveredFromConversation: true,
-            },
-            { jobId: messageJobId(account.instagramId, message.id) },
-          );
+          ); else {
+            const jobId = messageJobId(account.instagramId, message.id);
+            if (storyId && await queue.getJob(jobId)) {
+              enqueued = false;
+            } else await queue.add(
+              MESSAGE_JOB_NAME,
+              {
+                instagramAccountId: account.instagramId,
+                accountConnectionId: account.id,
+                senderId: userId,
+                messageId: message.id,
+                messageText: messageText!,
+                messageSentAt: sentAt.getTime(),
+                ...(storyId ? { storyId } : {}),
+                recoveredFromConversation: true,
+              },
+              { jobId },
+            );
+          }
         } catch (error) {
           await redis.eval(RESOLVE_CLAIM, 1, seenKey, claim, 0).catch(() => {});
           throw error;
@@ -263,7 +275,7 @@ export async function reconcileButtonTaps(
 
         // If a process or Redis fails here, the short claim expires. The job
         // id and the DM worker's durable per-tap send claim cover a retry.
-        if (await redis.eval(RESOLVE_CLAIM, 1, seenKey, claim, SEEN_TTL_SECONDS) === 1) {
+        if (await redis.eval(RESOLVE_CLAIM, 1, seenKey, claim, SEEN_TTL_SECONDS) === 1 && enqueued) {
           if (candidate) recovered += 1;
           else if (storyId) recoveredStoryReplies += 1;
           else recoveredMessages += 1;

@@ -1297,6 +1297,17 @@ describe("Story reply webhook pipeline", () => {
     expect(mockSendDirectMessage).toHaveBeenCalledOnce();
   });
 
+  it("fails the job for a Graph lookup error and retries without a false Story send", async () => {
+    const graphId = "17800000000000002";
+    mockGetActiveInstagramStories.mockRejectedValueOnce(new Error("Provider details"));
+    await expect(deliverStoryReply(graphId)).rejects.toThrow("Unable to resolve the Instagram Story from owned media");
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    mockQueueAdd.mockClear();
+    mockGetActiveInstagramStories.mockResolvedValue([{ id: graphId, permalink: storyAutomation.postUrl }]);
+    await deliverStoryReply(graphId);
+    expect(mockSendDirectMessage).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["12:01:00", 1],
     ["11:59:00", 0],

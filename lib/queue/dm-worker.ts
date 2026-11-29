@@ -1364,6 +1364,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   if (recoveredFromConversation && !directCampaign && !recoveredStoryReply) return;
 
   let publicStoryId = storyId;
+  let storyLookupFailed = false;
   if (storyId && !recoveredFromConversation) {
     const storyCampaigns = automations.filter((campaign) => storyIdFromPermalink(campaign.postUrl));
     const account = storyCampaigns[0]?.instagramAccount;
@@ -1379,7 +1380,8 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           publicStoryId = publicStoryIdFromOwnedMedia(ownedStories, storyId) ?? storyId;
         }
       } catch {
-        // A Graph read failure must not block existing non-Story campaigns.
+        // Process existing non-Story matches before retrying the lookup.
+        storyLookupFailed = true;
       }
     }
   }
@@ -1645,6 +1647,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       throw error;
     }
   }
+  if (storyLookupFailed) throw new Error("Unable to resolve the Instagram Story from owned media");
 }
 
 async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {

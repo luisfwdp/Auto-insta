@@ -75,6 +75,19 @@ describe("Meta Unified Login", () => {
     expect(options.headers).toEqual({ Authorization: "Bearer system-user-token" });
   });
 
+  it("shares an in-flight or empty Story lookup only for the same account", async () => {
+    respond({ data: [] });
+    respond({ data: [{ id: "17800000000000009" }] });
+
+    const first = getActiveInstagramStories("first-account-token", "17800000000000007");
+    const concurrent = getActiveInstagramStories("first-account-token", "17800000000000007");
+    expect(first).toBe(concurrent);
+    await expect(first).resolves.toEqual([]);
+    await expect(getActiveInstagramStories("second-account-token", "17800000000000008"))
+      .resolves.toEqual([{ id: "17800000000000009" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("resolves only the Instagram account shared by the customer", async () => {
     respond({ data: [{ id: "ig_123", username: "authorized_account" }] });
     await expect(
