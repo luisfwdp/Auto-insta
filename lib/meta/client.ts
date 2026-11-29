@@ -520,6 +520,27 @@ export async function getRecentMediaComments(
     .slice(0, max);
 }
 
+/** Map Graph IDs to public Story permalinks using only media this account owns.
+ * https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/stories/
+ */
+export async function getActiveInstagramStories(
+  accessToken: string,
+  instagramId: string,
+  signal?: AbortSignal,
+): Promise<Array<{ id: string; permalink?: string }>> {
+  const url = new URL(`${instagramGraphBase()}/${instagramId}/stories`);
+  url.searchParams.set("fields", "id,permalink");
+  url.searchParams.set("limit", "100");
+  const timeout = AbortSignal.timeout(8_000);
+  const result = await handleResponse<{ data?: Array<{ id: string; permalink?: string }> }>(
+    await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    }),
+  );
+  return result.data ?? [];
+}
+
 // --- Direct message inbox (Conversations API) ---------------------------
 
 export interface InstagramParticipant {

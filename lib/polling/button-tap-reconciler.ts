@@ -1,5 +1,5 @@
 /**
- * Recovers button taps that never arrived as a `messaging_postbacks` webhook.
+ * Recovers missing webhooks for button taps, keyword DMs and text replies to configured Stories.
  *
  * A tap on a follow-prompt or opening-DM button is also visible as the newest
  * inbound message of the conversation, whose text is the button's title. When
@@ -22,13 +22,15 @@ import {
 } from "@/lib/queue/client";
 import { messageJobId } from "@/lib/queue/message-job-id";
 import { createInstagramContext, hasInstagramCredentials } from "@/lib/instagram/context";
-import { iterateConversations, MetaApiError, RateLimitError } from "@/lib/meta/client";
+import { getActiveInstagramStories, iterateConversations, MetaApiError, RateLimitError } from "@/lib/meta/client";
+import { publicStoryIdFromOwnedMedia, storyIdFromPermalink, storyReplyIdFromConversation } from "@/lib/automation/story-reply-scoping";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
 export const BUTTON_TAP_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 export const BUTTON_TAP_RECOVERED_MESSAGE = "Button taps recovered from conversations";
 const DIRECT_MESSAGE_RECOVERED_MESSAGE = "Keyword DMs recovered from conversations";
-const DIRECT_MESSAGE_LOOKBACK_MS = 10 * 60 * 1000;
+const STORY_REPLY_RECOVERED_MESSAGE = "Story replies recovered from conversations";
+const INBOUND_MESSAGE_LOOKBACK_MS = 10 * 60 * 1000;
 const SEEN_TTL_SECONDS = 48 * 60 * 60;
 const PENDING_TTL_SECONDS = 60;
 const CONVERSATION_SCAN_TIMEOUT_MS = 35_000;
@@ -64,6 +66,7 @@ export async function reconcileButtonTaps(
         { requireFollow: true },
         { openingDmEnabled: true },
         { dmTriggerEnabled: true, directMessageSince: { not: null } },
+        { dmTriggerEnabled: true, postUrl: { contains: "/stories/" }, createdAt: { gte: since } },
       ],
       instagramAccount: { provider: "META" },
     },
@@ -77,6 +80,10 @@ export async function reconcileButtonTaps(
       openingDmButtonLabel: true,
       dmTriggerEnabled: true,
       directMessageSince: true,
+      postId: true,
+      postUrl: true,
+      createdAt: true,
+      updatedAt: true,
       matchAnyWord: true,
       keywords: true,
       wholeWordMatch: true,
@@ -103,7 +110,11 @@ export async function reconcileButtonTaps(
     const directCampaigns = group.filter((campaign) =>
       campaign.dmTriggerEnabled && campaign.directMessageSince && !campaign.matchAnyWord && campaign.keywords.length > 0,
     );
-    const checkKeywordMessages = directCampaigns.length > 0 && ["recent", "full"].includes(mode);
+    const checkKeywordMessages = directCampaigns.length > 0;
+    const storyCampaigns = group.filter((campaign) =>
+      campaign.dmTriggerEnabled && campaign.postId && storyIdFromPermalink(campaign.postUrl) === campaign.postId
+      && campaign.createdAt >= since
+    );
 
     // Button title -> the campaigns on this account that send that button.
     const labels = new Map<string, Candidate[]>();
@@ -141,11 +152,12 @@ export async function reconcileButtonTaps(
       where: { ...sentByAccount, automationId: { in: automationIds }, dmSentAt: { gte: promptedSince } },
       select: { id: true },
     });
-    const pending = checkKeywordMessages || Boolean(recentPrompt);
+    const pending = checkKeywordMessages || storyCampaigns.length > 0 || Boolean(recentPrompt);
     if (!pending && !recentOnly) continue;
 
     let recovered = 0;
     let recoveredMessages = 0;
+    let recoveredStoryReplies = 0;
     const redis = getRedisConnection();
     const rateLimitKey = `button_tap_scan_rate_limit:${account.id}`;
     try {
@@ -154,11 +166,13 @@ export async function reconcileButtonTaps(
       const context = await createInstagramContext(account, `button-taps:${account.id}`);
       if (context.provider !== "META") continue;
       result.accounts += 1;
+      const signal = AbortSignal.timeout(recentOnly ? RECENT_SCAN_TIMEOUT_MS : CONVERSATION_SCAN_TIMEOUT_MS);
+      let ownedStories: Awaited<ReturnType<typeof getActiveInstagramStories>> | undefined;
       const conversations = iterateConversations(
         context.accessToken, account.instagramId, {
-          signal: AbortSignal.timeout(recentOnly ? RECENT_SCAN_TIMEOUT_MS : CONVERSATION_SCAN_TIMEOUT_MS),
+          signal,
           firstPageOnly: recentOnly,
-          ...(checkKeywordMessages ? { includeMessageType: true } : {}),
+          ...(checkKeywordMessages || storyCampaigns.length ? { includeMessageType: true } : {}),
         },
       );
       for await (const conversation of conversations) {
@@ -167,14 +181,34 @@ export async function reconcileButtonTaps(
         if (!message?.id || !userId || userId === account.instagramId) continue;
         const sentAt = message.created_time ? new Date(message.created_time) : null;
         if (!sentAt || Number.isNaN(sentAt.getTime()) || sentAt < since || sentAt > now) continue;
-        const candidates = labels.get(normalize(message.message));
+        const candidates = message.story ? undefined : labels.get(normalize(message.message));
         const messageText = message.message;
         const isKeywordMessage = checkKeywordMessages && messageText?.trim()
           && !message.story && !message.is_unsupported
-          && now.getTime() - sentAt.getTime() <= DIRECT_MESSAGE_LOOKBACK_MS
+          && now.getTime() - sentAt.getTime() <= INBOUND_MESSAGE_LOOKBACK_MS
           && directCampaigns.some((campaign) => campaign.directMessageSince && sentAt >= campaign.directMessageSince
             && matchKeywords(messageText, campaign.keywords, campaign.wholeWordMatch).matched);
-        if (!candidates?.length && !isKeywordMessage) continue;
+        let storyId: string | undefined;
+        const providerStoryId = storyReplyIdFromConversation(message.story);
+        if (providerStoryId && messageText?.trim() && !message.is_unsupported
+            && now.getTime() - sentAt.getTime() <= INBOUND_MESSAGE_LOOKBACK_MS) {
+          const eligibleStories = storyCampaigns.filter((campaign) =>
+            sentAt >= campaign.updatedAt
+            && (campaign.matchAnyWord || matchKeywords(messageText, campaign.keywords, campaign.wholeWordMatch).matched)
+          );
+          if (!eligibleStories.length) continue;
+          const matchesCampaign = (id: string | undefined) => eligibleStories.some((campaign) => campaign.postId === id);
+          if (matchesCampaign(providerStoryId)) {
+            storyId = providerStoryId;
+          } else {
+            const seenKey = `keyword_dm_seen:${account.instagramId}:${message.id}`;
+            if (await redis.exists(seenKey)) continue;
+            ownedStories ??= await getActiveInstagramStories(context.accessToken, account.instagramId, signal);
+            const publicStoryId = publicStoryIdFromOwnedMedia(ownedStories, providerStoryId);
+            if (matchesCampaign(publicStoryId)) storyId = publicStoryId;
+          }
+        }
+        if (!candidates?.length && !isKeywordMessage && !storyId) continue;
 
         // The campaign that most recently contacted this person before the
         // tap decides which button it was. No prior contact, no action.
@@ -189,7 +223,7 @@ export async function reconcileButtonTaps(
           select: { automationId: true },
         }) : null;
         const candidate = candidates?.find((item) => item.automationId === prompted?.automationId);
-        if (!candidate && !isKeywordMessage) continue;
+        if (!candidate && !isKeywordMessage && !storyId) continue;
 
         const seenKey = `${candidate ? "button_tap_seen" : "keyword_dm_seen"}:${account.instagramId}:${message.id}`;
         const claim = randomUUID();
@@ -217,6 +251,7 @@ export async function reconcileButtonTaps(
               messageId: message.id,
               messageText: messageText!,
               messageSentAt: sentAt.getTime(),
+              ...(storyId ? { storyId } : {}),
               recoveredFromConversation: true,
             },
             { jobId: messageJobId(account.instagramId, message.id) },
@@ -230,6 +265,7 @@ export async function reconcileButtonTaps(
         // id and the DM worker's durable per-tap send claim cover a retry.
         if (await redis.eval(RESOLVE_CLAIM, 1, seenKey, claim, SEEN_TTL_SECONDS) === 1) {
           if (candidate) recovered += 1;
+          else if (storyId) recoveredStoryReplies += 1;
           else recoveredMessages += 1;
         }
       }
@@ -241,10 +277,11 @@ export async function reconcileButtonTaps(
       }
     }
 
-    result.recovered += recovered + recoveredMessages;
+    result.recovered += recovered + recoveredMessages + recoveredStoryReplies;
     for (const [message, count] of [
       [BUTTON_TAP_RECOVERED_MESSAGE, recovered],
       [DIRECT_MESSAGE_RECOVERED_MESSAGE, recoveredMessages],
+      [STORY_REPLY_RECOVERED_MESSAGE, recoveredStoryReplies],
     ] as const) {
       if (!count) continue;
       // Counts only: no recipient id, name or message text.

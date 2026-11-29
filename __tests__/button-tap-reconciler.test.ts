@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   automationFindMany: vi.fn(), dmLogFindFirst: vi.fn(), eventCreate: vi.fn(),
-  queueAdd: vi.fn(), redisEval: vi.fn(), redisExists: vi.fn(), redisSet: vi.fn(), getConversations: vi.fn(), createContext: vi.fn(),
+  queueAdd: vi.fn(), redisEval: vi.fn(), redisExists: vi.fn(), redisSet: vi.fn(), getConversations: vi.fn(), getStories: vi.fn(), createContext: vi.fn(),
 }));
 vi.mock("@/lib/db/client", () => ({ prisma: {
   automation: { findMany: mocks.automationFindMany },
@@ -17,6 +17,7 @@ vi.mock("@/lib/queue/client", async (importOriginal) => ({
 }));
 vi.mock("@/lib/meta/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/meta/client")>(),
+  getActiveInstagramStories: mocks.getStories,
   async *iterateConversations(...args: unknown[]) {
     yield* await mocks.getConversations(...args);
   },
@@ -50,6 +51,7 @@ beforeEach(() => {
     args.where.commenterId ? { automationId: "auto_1" } : { id: "log_1" });
   mocks.createContext.mockResolvedValue({ provider: "META", accessToken: "token", instagramId: "ig_account" });
   mocks.getConversations.mockResolvedValue([conversation()]);
+  mocks.getStories.mockResolvedValue([]);
   mocks.redisEval.mockResolvedValue(1);
   mocks.redisExists.mockResolvedValue(0);
   mocks.redisSet.mockResolvedValue("OK");
@@ -99,12 +101,50 @@ describe("button tap recovery from conversations", () => {
     expect(mocks.redisEval).toHaveBeenCalledWith(expect.any(String), 1, "button_tap_seen:ig_account:mid_1", claim, 172800);
   });
 
-  it("only looks at active META campaigns with buttons or a DM-only trigger", async () => {
+  const story = {
+    ...automation({ requireFollow: false, dmTriggerEnabled: true, matchAnyWord: true, keywords: [] }),
+    postId: "4000000000000000001", postUrl: "https://www.instagram.com/stories/exemplo/4000000000000000001/",
+    createdAt: new Date("2026-11-25T02:50:00Z"),
+    updatedAt: new Date("2026-11-25T02:55:00Z"),
+  };
+  // Anonymized real shape of the Graph conversation message and owned Stories.
+  const graphReply = { reply_to: { id: "17800000000000001", link: "https://example.test/story" } };
+
+  it("maps the Graph Story to its owned public permalink and uses the webhook job ID", async () => {
+    mocks.automationFindMany.mockResolvedValue([story]);
+    mocks.dmLogFindFirst.mockResolvedValue(null);
+    mocks.getStories.mockResolvedValue([{ id: graphReply.reply_to.id, permalink: story.postUrl }]);
+    mocks.getConversations.mockResolvedValue([conversation({ id: "mid:1", message: "Oi", story: graphReply })]);
+    expect(await reconcileButtonTaps(now, "recent")).toEqual({ accounts: 1, recovered: 1, errors: 0 });
+    expect(mocks.getStories).toHaveBeenCalledWith("token", account.instagramId, expect.any(AbortSignal));
+    expect(mocks.queueAdd).toHaveBeenCalledWith("process-message", expect.objectContaining({
+      accountConnectionId: "acct_1", messageId: "mid:1", storyId: story.postId,
+      messageSentAt: Date.parse("2026-11-25T02:58:00Z"), recoveredFromConversation: true,
+    }), { jobId: "message_ig_account_bWlkOjE" });
+  });
+
+  it.each([
+    { story: undefined },
+    { story: { mention: graphReply.reply_to } },
+    { story: { reply_to: { id: "17800000000000002" } } },
+    { story: graphReply, created_time: "2026-11-25T02:54:00Z" },
+    { story: graphReply, is_unsupported: true },
+  ])("does not recover ordinary, unverified or old Story messages (%j)", async (message) => {
+    mocks.automationFindMany.mockResolvedValue([story]);
+    mocks.dmLogFindFirst.mockResolvedValue(null);
+    mocks.getStories.mockResolvedValue([{ id: graphReply.reply_to.id, permalink: story.postUrl }]);
+    mocks.getConversations.mockResolvedValue([conversation(message)]);
+    expect((await reconcileButtonTaps(now, "recent")).recovered).toBe(0);
+    expect(mocks.queueAdd).not.toHaveBeenCalled();
+  });
+
+  it("only looks at active META campaigns with buttons, a DM-only trigger or a recent Story", async () => {
     await reconcileButtonTaps(now);
     expect(mocks.automationFindMany.mock.calls[0][0].where).toEqual({
       isActive: true, OR: [
         { requireFollow: true }, { openingDmEnabled: true },
         { dmTriggerEnabled: true, directMessageSince: { not: null } },
+        { dmTriggerEnabled: true, postUrl: { contains: "/stories/" }, createdAt: { gte: new Date(now.getTime() - BUTTON_TAP_LOOKBACK_MS) } },
       ], instagramAccount: { provider: "META" },
     });
   });
