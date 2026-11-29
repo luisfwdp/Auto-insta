@@ -465,7 +465,7 @@
   "Webhook ready": "Webhook pronto",
   "Wed": "Qua",
   "When someone comments on": "Quando alguém comentar em",
-  "Work email": "E-mail de trabalho",
+  "Work email": "E-mail",
   "Worker health": "Saúde do worker",
   "Workspace": "Espaço de trabalho",
   "Workspace invitation": "Convite para o espaço de trabalho",
@@ -845,5 +845,6 @@
   "Your access is ready. Connect Instagram to continue.": "Seu acesso está pronto. Conecte o Instagram para continuar.",
   "Select all": "Selecionar tudo",
   "Deselect all": "Desmarcar tudo",
-  "Select all includes up to 100 videos per batch.": "Selecionar tudo inclui até 100 vídeos por lote."
+  "Select all includes up to 100 videos per batch.": "Selecionar tudo inclui até 100 vídeos por lote.",
+  "By continuing, you accept our Terms and Privacy Policy.": "Ao continuar, você aceita os nossos Termos e a Política de Privacidade."
 }
