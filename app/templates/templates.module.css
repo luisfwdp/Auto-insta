@@ -1,0 +1,15 @@
+.page {
+  min-height: 100vh;
+  background: var(--cp-background);
+  color: var(--cp-text);
+  font-family: var(--cp-font-body);
+}
+
+.page :is(h1, h2, h3) {
+  font-family: var(--cp-font-heading);
+}
+
+.page :focus-visible {
+  outline: var(--cp-focus-width) solid var(--cp-focus);
+  outline-offset: var(--cp-focus-offset);
+}

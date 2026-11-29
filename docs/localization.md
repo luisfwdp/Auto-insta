@@ -10,9 +10,10 @@ outgoing messages, button text, imported CSV data, or Instagram content. An
 unsaved campaign stays in the editor when switching languages. Default outgoing
 message content retains its original values in both languages.
 
-Public marketing, template playbooks, legal pages, authentication emails, and
-raw API/provider error details remain in English. Those are outside this
-interface translation's scope.
+The templates library translates its navigation and controls. Campaign text for
+the featured templates is written in Brazilian Portuguese and stays unchanged
+when the interface language changes. The original English examples remain
+available from the same URLs and are listed under the English examples section.
 
 ## Adding or changing copy
 
@@ -39,7 +40,7 @@ with the secure flag in production. There is no translation dependency, new
 database column, or change to the sending worker.
 
 Providers live in the localized route layouts, below the root layout. This
-keeps the public marketing and template pages statically rendered. Localized
+allows public routes to opt into language preferences independently. Localized
 content has a server-rendered `lang` attribute; the provider also updates the
 document language while mounted and restores it when leaving these routes.
 
@@ -55,4 +56,4 @@ labels. For browser verification:
 3. In the campaign editor, change a message and toggle an option without saving.
    Switch languages: both draft values and the selected post should remain.
 4. Switch back to English, including on a narrow viewport using the sidebar.
-5. Visit a public marketing page: it should remain English.
+5. Visit the templates library: its controls should follow the selected language, while the featured example messages stay in Portuguese.

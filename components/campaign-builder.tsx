@@ -20,6 +20,7 @@ import { Button, EmptyState, Skeleton } from "./ui/primitives";
 import { Input, Select, Textarea, Toggle as UiToggle } from "./ui/fields";
 import wizardStyles from "./campaigns.module.css";
 import { useI18n } from "@/lib/i18n/provider";
+import type { CampaignTemplateDraft } from "@/lib/templates/campaign-templates";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
@@ -67,6 +68,7 @@ interface LoadedCampaign {
 interface CampaignBuilderProps {
   mode: "new" | "edit";
   campaignId?: string;
+  templateDraft?: CampaignTemplateDraft;
 }
 
 function Section({
@@ -140,10 +142,11 @@ function Toggle({
   );
 }
 
-export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderProps) {
+export default function CampaignBuilder({ mode, campaignId, templateDraft }: CampaignBuilderProps) {
   const { t } = useI18n();
   const router = useRouter();
   const newDesign = useNewDesign();
+  const templateExample = templateDraft?.example;
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [accountsError, setAccountsError] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
@@ -154,14 +157,14 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [name, setName] = useState("");
+  const [name, setName] = useState(templateDraft?.name ?? "");
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [isActive, setIsActive] = useState(true);
+  const [isActive, setIsActive] = useState(!templateDraft);
 
-  const [triggerScope, setTriggerScope] = useState<TriggerScope>("specific");
+  const [triggerScope, setTriggerScope] = useState<TriggerScope>(templateDraft?.triggerScope ?? "specific");
   const [postId, setPostId] = useState<string | null>(null);
   const [postUrl, setPostUrl] = useState<string | null>(null);
   const [postThumb, setPostThumb] = useState<string | null>(null);
@@ -173,27 +176,27 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [usedPosts, setUsedPosts] = useState<Record<string, string>>({});
 
   const [matchMode, setMatchMode] = useState<MatchMode>("specific");
-  const [keywordText, setKeywordText] = useState("");
+  const [keywordText, setKeywordText] = useState(templateDraft?.keywordText ?? "");
   const [dmTriggerEnabled, setDmTriggerEnabled] = useState(false);
 
   const [publicReplyEnabled, setPublicReplyEnabled] = useState(false);
   const [publicReplyMessages, setPublicReplyMessages] = useState<string[]>([""]);
 
-  const [openingDmEnabled, setOpeningDmEnabled] = useState(false);
-  const [openingDmMessage, setOpeningDmMessage] = useState("");
-  const [openingDmButtonLabel, setOpeningDmButtonLabel] = useState("");
+  const [openingDmEnabled, setOpeningDmEnabled] = useState(Boolean(templateExample?.opening));
+  const [openingDmMessage, setOpeningDmMessage] = useState(templateExample?.opening?.message ?? "");
+  const [openingDmButtonLabel, setOpeningDmButtonLabel] = useState(templateExample?.opening?.button ?? "");
 
-  const [dmMessage, setDmMessage] = useState("");
-  const [linkOpen, setLinkOpen] = useState(false);
+  const [dmMessage, setDmMessage] = useState(templateDraft?.dmMessage ?? "");
+  const [linkOpen, setLinkOpen] = useState(Boolean(templateExample));
   const [trackedDestinationUrl, setTrackedDestinationUrl] = useState("");
-  const [linkButtonLabel, setLinkButtonLabel] = useState(newDesign ? t("Open link") : "Open link");
+  const [linkButtonLabel, setLinkButtonLabel] = useState(templateExample?.linkButton ?? (newDesign ? t("Open link") : "Open link"));
   const [secondLinkOpen, setSecondLinkOpen] = useState(false);
   const [secondaryDestinationUrl, setSecondaryDestinationUrl] = useState("");
   const [secondaryButtonLabel, setSecondaryButtonLabel] = useState(newDesign ? t("Open link") : "Open link");
-  const [requireFollow, setRequireFollow] = useState(false);
-  const [followPromptMessage, setFollowPromptMessage] = useState("");
+  const [requireFollow, setRequireFollow] = useState(Boolean(templateExample?.follow));
+  const [followPromptMessage, setFollowPromptMessage] = useState(templateExample?.follow?.message ?? "");
   const [followPromptButtonLabel, setFollowPromptButtonLabel] =
-    useState(newDesign ? t("i'm following") : "i'm following");
+    useState(templateExample?.follow?.button ?? (newDesign ? t("i'm following") : "i'm following"));
   const [followUpEnabled, setFollowUpEnabled] = useState(false);
   const [followUpMessage, setFollowUpMessage] = useState("");
   const [followUpDelayMinutes, setFollowUpDelayMinutes] = useState(0);
@@ -421,10 +424,14 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const storySettings = <><Input label={t("Story link")} type="url" value={postUrl ?? ""} onChange={(event) => { setPostUrl(event.target.value); setPostId(storyIdFromPermalink(event.target.value.trim())); setError(null); }} placeholder="https://www.instagram.com/stories/username/123456789/" hint={t("Only matching text replies to this Story can receive the DM. Mentions and reactions are not supported here.")} /><p className={wizardStyles.muted}>{t("Story campaigns start paused by default. You can explicitly activate them after confirming the original Story link and received Story ID in a real test.")}</p></>;
 
   async function handleSubmit(activeValue: boolean) {
-    if (newDesign || isStory || isDirect) {
+    if (newDesign || isStory || isDirect || templateDraft) {
       if (saving) return;
       const issue = validateCampaignDraft(draft);
       if (issue) { setError(t(issue)); return; }
+    }
+    if (templateExample && !trackedDestinationUrl.trim()) {
+      setError(t("Add the destination URL before saving this template."));
+      return;
     }
     setError(null);
 
@@ -595,7 +602,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     );
   }
 
-  if (newDesign || isDirect) {
+  if (newDesign || isDirect || templateDraft) {
     const configuration = <>
       {importQueue && <div><p>{t("Imported campaigns are confirmed one at a time.")}</p><Button variant="secondary" onClick={skipRow}>{t("Skip")}</Button></div>}
       <Input label={t("Campaign name")} value={name} maxLength={100} onChange={(e) => setName(e.target.value)} hint={t("(optional)")} />
@@ -612,6 +619,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       {!isStory && (isDirect || dmTriggerEnabled) && <p className={wizardStyles.muted}>{t(!isDirect && matchMode === "any" ? "Every DM to this account gets the reply below — use with care." : "A DM containing any of these words gets the same reply, no comment needed.")}</p>}
     </>;
     const messages = <>
+      {templateExample && <p className={wizardStyles.muted}>{t("Add the destination URL before saving this template.")}</p>}
       {!isDirect && <UiToggle label={t("reply to their comments under the post")} disabled={isStory} checked={publicReplyEnabled} onChange={(e) => setPublicReplyEnabled(e.target.checked)} />}
       {publicReplyEnabled && <>{publicReplyMessages.map((message, index) => <div className={wizardStyles.stack} key={index}><Textarea label={t("Public reply {number}", { number: index + 1 })} maxLength={1000} value={message} onChange={(e) => setPublicReplyMessages((list) => list.map((m, i) => i === index ? e.target.value : m))} />{publicReplyMessages.length > 1 && <Button variant="secondary" onClick={() => setPublicReplyMessages((list) => list.filter((_, i) => i !== index))}>{t("Remove reply")}</Button>}</div>)}{publicReplyMessages.length < 10 && <Button variant="secondary" onClick={() => setPublicReplyMessages((list) => [...list, ""])}>{t("+ Add another reply")}</Button>}</>}
       {publicReplyEnabled && <p className={wizardStyles.muted}>{t("One is picked at random each time, so replies don't look identical.")}</p>}
