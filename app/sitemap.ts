@@ -6,6 +6,7 @@ const publicPages = [
   "/",
   "/pricing",
   "/templates",
+  "/docs/mcp",
   "/comment-link-automation",
   "/instagram-comment-to-dm-templates",
   "/instagram-dm-automation-agencies",

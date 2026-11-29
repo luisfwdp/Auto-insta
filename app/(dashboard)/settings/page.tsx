@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import LanguageSwitcher from "@/components/language-switcher";
 import { useI18n } from "@/lib/i18n/provider";
 import { Suspense, useEffect, useState } from "react";
@@ -145,6 +146,12 @@ export default function SettingsPage() {
         <h2 className="text-base font-semibold">{t("Interface language")}</h2>
         <LanguageSwitcher />
         <p className="text-sm text-muted">{t("Saved in this browser. Campaign messages stay unchanged.")}</p>
+      </section>
+
+      <section className="panel rounded p-4 sm:p-6">
+        <Link className="font-semibold underline underline-offset-4" href="/docs/mcp">
+          {t("Connect ChatGPT and Claude to PING CHAT")}
+        </Link>
       </section>
 
       <ZernioConnection canManage={canManageMembers} />

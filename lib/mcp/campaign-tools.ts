@@ -1,11 +1,17 @@
 import { z } from "zod";
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { httpUrl } from "@/lib/api/http-url";
+import { storyIdFromPermalink } from "@/lib/automation/story-reply-scoping";
+import { createInstagramContext } from "@/lib/instagram/context";
+import { getAllUserMedia } from "@/lib/instagram/read-content";
+import { getActiveInstagramStories } from "@/lib/meta/client";
 import { buildInitialCampaignLinks } from "@/lib/campaigns/links";
 import { prisma } from "@/lib/db/client";
 import { generateReportShareSlug } from "@/lib/reports/share";
 import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 
+const triggerSchema = z.enum(["COMMENT", "DIRECT_MESSAGE", "STORY_REPLY"]);
 const objectiveSchema = z.enum(["SALES", "PLAYLIST", "EBOOK", "LEADS", "FOLLOWERS"]);
 
 const draftInputSchema = z
@@ -13,21 +19,39 @@ const draftInputSchema = z
     name: z.string().trim().min(1).max(100),
     objective: objectiveSchema,
     instagram_account_id: z.string().min(1),
-    post_id: z.string().trim().min(1).optional(),
-    post_url: z.string().url().optional(),
-    match_any_post: z.boolean().default(false),
-    keywords: z.array(z.string().trim().min(1).max(50)).min(1).max(10),
+    trigger: triggerSchema.default("COMMENT"),
+    post_id: z.string().trim().min(1).max(128).optional().describe("Legacy media ID. Prefer post_url."),
+    post_url: httpUrl.optional().describe("Instagram post or Reel link for a COMMENT campaign."),
+    story_url: httpUrl.optional().describe("Active Instagram Story link for a STORY_REPLY campaign."),
+    match_any_post: z.boolean().default(false).describe("Set only when explicitly requested for comments across all posts."),
+    keywords: z.array(z.string().trim().min(1).max(50)).max(10).default([]),
+    match_any_word: z.boolean().default(false).describe("Set only when explicitly requested for any comment or Story reply."),
     dm_message: z.string().trim().min(1).max(1000),
     public_reply: z.string().trim().max(1000).optional(),
-    destination_url: z.string().url().optional(),
+    destination_url: httpUrl.optional(),
     link_button_label: z.string().trim().max(20).optional(),
+    secondary_destination_url: httpUrl.optional(),
+    secondary_button_label: z.string().trim().max(20).optional(),
     require_follow: z.boolean().default(false),
     follow_prompt: z.string().trim().max(1000).optional(),
     follow_button_label: z.string().trim().max(20).optional(),
   })
-  .refine((value) => value.match_any_post || Boolean(value.post_id), {
-    message: "Provide post_id or set match_any_post",
-    path: ["post_id"],
+  .refine((value) => value.match_any_word || value.keywords.length > 0, {
+    message: "Provide at least one keyword or explicitly match any text",
+    path: ["keywords"],
+  })
+  .refine((value) => {
+    const specificPost = Boolean(value.post_url || value.post_id);
+    if (value.trigger === "COMMENT") return !value.story_url && value.match_any_post !== specificPost;
+    if (specificPost || value.match_any_post || value.public_reply) return false;
+    return value.trigger === "STORY_REPLY" ? Boolean(value.story_url) : !value.story_url && !value.match_any_word;
+  }, {
+    message: "For comments choose one post/Reel or all posts. For Story replies supply a Story link. For standalone DMs use a keyword and no post or Story.",
+    path: ["trigger"],
+  })
+  .refine((value) => !value.secondary_destination_url || Boolean(value.destination_url), {
+    message: "Provide a primary link before adding a second button",
+    path: ["secondary_destination_url"],
   })
   .refine(
     (value) =>
@@ -40,6 +64,33 @@ const draftInputSchema = z
   );
 
 export type CampaignDraftInput = z.infer<typeof draftInputSchema>;
+
+function instagramMediaKey(value?: string) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+        !["instagram.com", "www.instagram.com"].includes(url.hostname)) return null;
+    return /^\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)\/?$/.exec(url.pathname)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function draftUrl(id: string) {
+  return new URL(`/campaigns/${encodeURIComponent(id)}/edit`, process.env.NEXTAUTH_URL ?? "http://localhost:3000").href;
+}
+
+const POST_NOT_FOUND = "This post or Reel was not found among the connected account's latest 300 publications";
+const STORY_NOT_FOUND = "This Story was not found among the connected account's active Stories";
+const STORY_REQUIRES_META = "Story drafts require an Instagram account connected through Meta";
+const SUPPORTED_PUBLIC_ERRORS = [
+  "Draft not found in the authorized workspace",
+  "Instagram account not found in the authorized workspace",
+  POST_NOT_FOUND,
+  STORY_NOT_FOUND,
+  STORY_REQUIRES_META,
+];
 
 export type McpCampaignService = {
   listAccounts(): Promise<unknown>;
@@ -108,14 +159,41 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
     async createDraft(input) {
       const account = await prisma.instagramAccount.findFirst({
         where: { id: input.instagram_account_id, workspaceId },
-        select: { id: true },
+        select: { id: true, instagramId: true, accessToken: true, provider: true, zernioAccountId: true, workspaceId: true },
       });
       if (!account) throw new Error("Instagram account not found in the authorized workspace");
+
+      let postId = input.post_id ?? null;
+      let postUrl: string | null = null;
+      if (input.post_url) {
+        const shortcode = instagramMediaKey(input.post_url);
+        if (!shortcode) throw new Error(POST_NOT_FOUND);
+        const media = await getAllUserMedia({ context: await createInstagramContext(account), max: 300 });
+        const post = media.find((item) => instagramMediaKey(item.permalink) === shortcode);
+        if (!post?.permalink || (postId && post.id !== postId)) throw new Error(POST_NOT_FOUND);
+        postId = post.id;
+        const url = new URL(post.permalink);
+        postUrl = `${url.origin}${url.pathname}`;
+      }
+      if (input.story_url) {
+        const storyId = storyIdFromPermalink(input.story_url);
+        if (!storyId) throw new Error(STORY_NOT_FOUND);
+        const context = await createInstagramContext(account);
+        if (context.provider !== "META") throw new Error(STORY_REQUIRES_META);
+        const stories = await getActiveInstagramStories(context.accessToken, context.instagramId);
+        const story = stories.find((item) => storyIdFromPermalink(item.permalink) === storyId);
+        if (!story?.permalink) throw new Error(STORY_NOT_FOUND);
+        postId = storyId;
+        const url = new URL(story.permalink);
+        postUrl = `${url.origin}${url.pathname}`;
+      }
 
       const publicReplies = input.public_reply ? [input.public_reply] : [];
       const links = buildInitialCampaignLinks({
         workspaceId,
         primaryUrl: input.destination_url,
+        secondaryUrl: input.secondary_destination_url,
+        secondaryLabel: input.secondary_button_label,
       });
       const draft = await prisma.automation.create({
         data: {
@@ -123,9 +201,12 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
           instagramAccountId: account.id,
           name: input.name,
           goal: input.objective,
-          postId: input.match_any_post ? null : input.post_id,
-          postUrl: input.match_any_post ? null : input.post_url,
+          postId,
+          postUrl,
           matchAnyPost: input.match_any_post,
+          matchAnyWord: input.match_any_word,
+          dmTriggerEnabled: input.trigger !== "COMMENT",
+          directMessageSince: input.trigger === "DIRECT_MESSAGE" ? new Date() : null,
           keywords: [...new Set(input.keywords.map((value) => value.toLocaleUpperCase("pt-BR")))],
           dmMessage: input.dm_message,
           linkButtonLabel: input.link_button_label || null,
@@ -137,11 +218,12 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
           publicReplyMessages: publicReplies,
           isActive: false,
           reportShareSlug: generateReportShareSlug(),
+          reportShareEnabled: false,
           ...(links.length > 0 ? { trackedLinks: { create: links } } : {}),
         },
         select: { id: true, name: true, isActive: true, createdAt: true },
       });
-      return { ...draft, status: "DRAFT" };
+      return { ...draft, status: "DRAFT", reviewUrl: draftUrl(draft.id) };
     },
     async previewDraft(id) {
       const draft = await findDraft(id);
@@ -154,7 +236,9 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
         trigger: {
           postId: draft.postId,
           postUrl: draft.postUrl,
+          type: draft.directMessageSince ? "DIRECT_MESSAGE" : storyIdFromPermalink(draft.postUrl) ? "STORY_REPLY" : "COMMENT",
           matchAnyPost: draft.matchAnyPost,
+          matchAnyWord: draft.matchAnyWord,
           keywords: draft.keywords,
         },
         delivery: {
@@ -163,8 +247,8 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
           requireFollow: draft.requireFollow,
           followPrompt: draft.followPromptMessage,
         },
-        links: draft.trackedLinks.map((link) => ({
-          label: link.label,
+        links: draft.trackedLinks.map((link, index) => ({
+          label: index === 0 ? draft.linkButtonLabel || "Open link" : link.label,
           destinationUrl: link.destinationUrl,
         })),
         impact: { activatesForFutureEvents: true, sendsImmediately: false },
@@ -172,11 +256,10 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
     },
     async prepareActivation(id) {
       const draft = await findDraft(id);
-      const baseUrl = (process.env.NEXTAUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
       return {
         draftId: draft.id,
         status: "AWAITING_HUMAN_APPROVAL",
-        approvalUrl: `${baseUrl}/campaigns/${draft.id}/edit`,
+        approvalUrl: draftUrl(draft.id),
         instructions: "Review the preview, then activate the campaign in PING CHAT. MCP cannot bypass human approval.",
         sendsImmediately: false,
       };
@@ -197,10 +280,7 @@ async function safeResult(operation: () => Promise<unknown>) {
   } catch (error) {
     const message =
       error instanceof Error &&
-      [
-        "Draft not found in the authorized workspace",
-        "Instagram account not found in the authorized workspace",
-      ].includes(error.message)
+      SUPPORTED_PUBLIC_ERRORS.includes(error.message)
         ? error.message
         : "PING CHAT could not complete this operation";
     return {
@@ -221,6 +301,7 @@ export function registerCampaignTools(
     async () =>
       result({
         objectives: objectiveSchema.options,
+        triggers: triggerSchema.options,
         draftPersistence: true,
         humanApprovalRequired: true,
         immediateDmSending: false,
@@ -240,7 +321,7 @@ export function registerCampaignTools(
   if (permissions.draftsWrite) server.registerTool(
     "create_campaign_draft",
     {
-      description: "Persist an inactive campaign draft. This never sends messages or activates the campaign.",
+      description: "Create a campaign draft in PING CHAT. List Instagram accounts to choose the requested profile. For comments on a specific Reel or post, supply its Instagram URL as post_url. For standalone DMs use DIRECT_MESSAGE and a keyword. For Story replies use STORY_REPLY and the active Story URL. Return the reviewUrl to the user. Drafts never send messages before activation in PING CHAT.",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       inputSchema: draftInputSchema,
     },
