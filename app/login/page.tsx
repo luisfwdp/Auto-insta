@@ -70,6 +70,12 @@ export default async function LoginPage({
   const templateCallbackUrl = selectedTemplate
     ? `${isBillingEnabled() ? "/onboarding" : "/campaigns/new"}?template=${selectedTemplate.slug}`
     : null;
+  const loginModeHref = (nextSignup: boolean) => {
+    const query = new URLSearchParams();
+    if (nextSignup) query.set("mode", "signup");
+    if (selectedTemplate) query.set("template", selectedTemplate.slug);
+    return query.size ? `/login?${query}` : "/login";
+  };
   const callbackUrl = params.callbackUrl ?? templateCallbackUrl ?? (signup ? "/onboarding" : "/dashboard");
   const checkEmailUrl = `/login?checkEmail=1${signup ? "&mode=signup" : ""}`;
 
@@ -174,7 +180,7 @@ export default async function LoginPage({
           )}
         </div>
         <div className="mt-6 space-y-3 text-center text-sm text-[#B5B5B5]">
-          {billingEnabled && <Link href={signup ? "/login" : "/login?mode=signup"} className="text-[#C7FF2F] hover:underline">
+          {billingEnabled && <Link href={loginModeHref(!signup)} className="text-[#C7FF2F] hover:underline">
             {signup ? t("Already have an account? Sign in") : t("New here? Create an account")}
           </Link>}
           <p><Link href="/privacy" className="hover:underline">{t("Privacy")}</Link>{" · "}<Link href="/terms" className="hover:underline">{t("Terms")}</Link></p>

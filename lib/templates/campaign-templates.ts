@@ -1,3 +1,12 @@
+type TemplateTrigger = "comment" | "dm" | "story";
+
+interface TemplateExample {
+  trigger: TemplateTrigger;
+  opening?: { message: string; button: string };
+  follow?: { message: string; button: string };
+  linkButton: string;
+}
+
 export interface CampaignTemplate {
   slug: string;
   title: string;
@@ -15,7 +24,88 @@ export interface CampaignTemplate {
   playbook: string[];
   metrics: string[];
   accent: "cyan" | "emerald" | "rose" | "amber";
+  example?: TemplateExample;
 }
+
+export const PORTUGUESE_CAMPAIGN_TEMPLATES = [
+  {
+    slug: "quinteto-links-comentario",
+    title: "Quinteto S.A. · Links pelo comentário",
+    category: "Música e eventos",
+    audience: "Artistas, produtores e criadores",
+    summary: "Convide quem comentar MERCADO no Reel a pedir os links por DM. Entregue os links depois que o Instagram confirmar que a pessoa segue o perfil.",
+    goal: "Entregar links de um lançamento",
+    keywords: ["MERCADO"],
+    dmMessage: "Aqui estão os links do Quinteto S.A. que você pediu, {username}. Aproveita! {link}",
+    triggerExample: "MERCADO",
+    privateReplyPreview: "Aqui estão os links do Quinteto S.A. que você pediu. Aproveita!",
+    setupMinutes: 5,
+    outcome: "Quem se interessa pelo lançamento recebe os links na mesma conversa.",
+    bestFor: ["Lançamentos", "Playlists", "Ingressos"],
+    playbook: [
+      "No editor, conecte sua conta do Instagram e selecione o Reel ou post do lançamento.",
+      "Mantenha a palavra MERCADO e revise a mensagem com o botão Me envie o link.",
+      "Revise o pedido para seguir e o botão Já estou seguindo.",
+      "Adicione o destino real no campo de link. Você pode incluir um segundo destino antes de confirmar a ativação.",
+    ],
+    metrics: ["DMs enviadas", "Cliques nos links"],
+    accent: "emerald",
+    example: {
+      trigger: "comment",
+      opening: { message: "Quer os links do Quinteto S.A.? Toque abaixo que eu te mando.", button: "Me envie o link" },
+      follow: { message: "Segue o perfil e toque no botão abaixo. Assim que o Instagram confirmar, eu te envio os links.", button: "Já estou seguindo" },
+      linkButton: "Abrir links",
+    },
+  },
+  {
+    slug: "quinteto-links-dm",
+    title: "Quinteto S.A. · Links pela DM",
+    category: "Música e eventos",
+    audience: "Artistas, produtores e criadores",
+    summary: "Responda a novas DMs com a palavra MERCADO e envie o link diretamente na conversa.",
+    goal: "Atender pedidos de link pelo direct",
+    keywords: ["MERCADO"],
+    dmMessage: "Opa, {username}! Aqui vai o link do Quinteto S.A. que você pediu. {link}",
+    triggerExample: "MERCADO",
+    privateReplyPreview: "Opa! Aqui vai o link do Quinteto S.A. que você pediu.",
+    setupMinutes: 3,
+    outcome: "Quem pedir o link pelo direct recebe a resposta sem precisar comentar em um post.",
+    bestFor: ["Pedidos de links", "Ações divulgadas na bio"],
+    playbook: [
+      "Escolha a conta do Instagram que vai receber as mensagens.",
+      "Confira se o gatilho está em Somente DMs recebidas e se a palavra-chave é MERCADO.",
+      "Cole o destino na configuração do botão Abrir link.",
+      "Confirme a ativação e teste com uma DM nova de outro perfil.",
+    ],
+    metrics: ["DMs enviadas", "Cliques no link"],
+    accent: "emerald",
+    example: { trigger: "dm", linkButton: "Abrir link" },
+  },
+  {
+    slug: "onde-tem-pagode-story",
+    title: "Onde Tem Pagode · Cadastro pelo Story",
+    category: "Música e eventos",
+    audience: "Criadores, produtores e comunidades",
+    summary: "Publique um Story convidando as pessoas a responder PAGODE e envie o link de cadastro por DM.",
+    goal: "Levar quem respondeu ao Story para o cadastro",
+    keywords: ["PAGODE"],
+    dmMessage: "Salve, {username}! Quer descobrir onde tem samba e pagode? Aqui está o link pra se cadastrar. {link}",
+    triggerExample: "PAGODE",
+    privateReplyPreview: "Salve! Quer descobrir onde tem samba e pagode? Aqui está o link pra se cadastrar.",
+    setupMinutes: 4,
+    outcome: "Quem responder em texto ao Story escolhido recebe o link de cadastro no direct.",
+    bestFor: ["Lançamentos", "Cadastros", "Divulgação de eventos"],
+    playbook: [
+      "Publique um Story pedindo que as pessoas respondam PAGODE.",
+      "Cole o link original do Story no editor e mantenha a palavra PAGODE.",
+      "Adicione o endereço real de cadastro ao botão Quero me cadastrar.",
+      "Confirme a ativação e teste respondendo ao Story em texto com outro perfil.",
+    ],
+    metrics: ["Respostas ao Story", "Cliques no link"],
+    accent: "emerald",
+    example: { trigger: "story", linkButton: "Quero me cadastrar" },
+  },
+] satisfies CampaignTemplate[];
 
 export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
   {
@@ -226,6 +316,7 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
     metrics: ["Brand inquiries", "Media kit clicks", "Qualified partnership DMs"],
     accent: "cyan",
   },
+  ...PORTUGUESE_CAMPAIGN_TEMPLATES,
 ];
 
 export function getCampaignTemplate(slug: string | null | undefined) {
@@ -236,3 +327,19 @@ export function getCampaignTemplate(slug: string | null | undefined) {
 export function getCampaignTemplateSlugs() {
   return CAMPAIGN_TEMPLATES.map((template) => template.slug);
 }
+
+export function getCampaignTemplateDraft(slug: string | null | undefined) {
+  const template = getCampaignTemplate(slug);
+  if (!template) return undefined;
+
+  return {
+    name: template.title,
+    triggerScope: template.example?.trigger === "dm" ? "dm"
+      : template.example?.trigger === "story" ? "story" : "specific",
+    keywordText: template.keywords.join(", "),
+    dmMessage: template.dmMessage,
+    example: template.example,
+  } as const;
+}
+
+export type CampaignTemplateDraft = NonNullable<ReturnType<typeof getCampaignTemplateDraft>>;
