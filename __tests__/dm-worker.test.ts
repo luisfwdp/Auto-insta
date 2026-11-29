@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const {
   mockPrisma,
+  mockGetActiveInstagramStories,
   mockSendPrivateReply,
   mockSendPrivateReplyWithLinkButton,
   mockSendPrivateReplyWithButton,
@@ -44,6 +45,7 @@ const {
       create: vi.fn(),
     },
   },
+  mockGetActiveInstagramStories: vi.fn(),
   mockSendPrivateReply: vi.fn(),
   mockSendPrivateReplyWithLinkButton: vi.fn(),
   mockSendPrivateReplyWithButton: vi.fn(),
@@ -65,6 +67,7 @@ vi.mock("@/lib/db/client", () => ({
 }));
 
 vi.mock("@/lib/meta/client", () => ({
+  getActiveInstagramStories: mockGetActiveInstagramStories,
   sendPrivateReply: mockSendPrivateReply,
   sendPrivateReplyWithLinkButton: mockSendPrivateReplyWithLinkButton,
   sendPrivateReplyWithButton: mockSendPrivateReplyWithButton,
@@ -1211,9 +1214,11 @@ describe("Story reply webhook pipeline", () => {
   const configuredStoryId = "4028147829863364233";
   const storyAutomation = {
     ...mockAutomation,
+    instagramAccount: { ...mockAutomation.instagramAccount, provider: "META" },
     postId: configuredStoryId,
     postUrl: `https://www.instagram.com/stories/luispagodinsta/${configuredStoryId}`,
     dmTriggerEnabled: true,
+    updatedAt: new Date("2026-11-29T12:00:00Z"),
     requireFollow: false,
     followPromptMessage: null,
     followPromptButtonLabel: null,
@@ -1267,6 +1272,7 @@ describe("Story reply webhook pipeline", () => {
       },
     ]);
     mockPrisma.automation.findMany.mockResolvedValue([storyAutomation]);
+    mockGetActiveInstagramStories.mockResolvedValue([]);
     mockMatchKeywords.mockReturnValue({
       matched: true,
       matchedKeyword: "EU QUERO",
@@ -1284,6 +1290,49 @@ describe("Story reply webhook pipeline", () => {
       })
     );
   });
+  it("matches a Graph media ID in a Story webhook against the owned permalink", async () => {
+    const graphId = "17800000000000001";
+    mockGetActiveInstagramStories.mockResolvedValue([{ id: graphId, permalink: storyAutomation.postUrl }]);
+    await deliverStoryReply(graphId);
+    expect(mockSendDirectMessage).toHaveBeenCalledOnce();
+  });
+
+  it("fails the job for a Graph lookup error and retries without a false Story send", async () => {
+    const graphId = "17800000000000002";
+    mockGetActiveInstagramStories.mockRejectedValueOnce(new Error("Provider details"));
+    await expect(deliverStoryReply(graphId)).rejects.toThrow("Unable to resolve the Instagram Story from owned media");
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    mockQueueAdd.mockClear();
+    mockGetActiveInstagramStories.mockResolvedValue([{ id: graphId, permalink: storyAutomation.postUrl }]);
+    await deliverStoryReply(graphId);
+    expect(mockSendDirectMessage).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["12:01:00", 1],
+    ["11:59:00", 0],
+  ])("processes a recovered Story only for the configured Story after activation (%s)", async (time, sends) => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, id: "legacy", dmTriggerEnabled: true, postUrl: null },
+      storyAutomation,
+    ]);
+    await getProcessor()({
+      name: "process-message",
+      id: "story_recovery",
+      attemptsMade: 0,
+      data: {
+        instagramAccountId: "ig_456", accountConnectionId: "ig_account_row_1",
+        messageId: "mid_recovered", messageText: "Oi", senderId: "commenter_999",
+        storyId: configuredStoryId, messageSentAt: Date.parse(`2026-11-29T${time}Z`),
+        recoveredFromConversation: true,
+      },
+    });
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(sends);
+    if (sends) expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ automationId: storyAutomation.id, status: "SENT" }),
+    }));
+  });
+
   it("retains usage and does not resend a Story reply with an unconfirmed transport outcome", async () => {
     mockSendDirectMessage.mockRejectedValueOnce(classifySendError(new Error("Connection reset after Story reply send")));
     await expect(deliverStoryReply(configuredStoryId)).rejects.toMatchObject({ name: "UnrecoverableError" });

@@ -4,6 +4,7 @@ import {
   getAuthorizationUrl,
 } from "@/lib/meta/oauth";
 import {
+  getActiveInstagramStories,
   getAssignedInstagramAccounts,
   getUserInfo,
   getUserMedia,
@@ -59,6 +60,32 @@ describe("Meta Unified Login", () => {
     expect(request.searchParams.get("code")).toBe("code_123");
     expect(request.searchParams.get("redirect_uri")).toBe("https://example.com/api/instagram/callback");
     expect(fetchMock.mock.calls[0][1]).toEqual({ cache: "no-store" });
+  });
+
+  it("reads only the authorized account's owned Story identifiers and permalinks", async () => {
+    const ownedMedia = [{ id: "17800000000000001", permalink: "https://www.instagram.com/stories/example/4000000000000000001/" }];
+    respond({ data: ownedMedia });
+    await expect(getActiveInstagramStories("system-user-token", "17800000000000002")).resolves.toEqual(ownedMedia);
+
+    const [request, options] = fetchMock.mock.calls[0];
+    const url = new URL(request);
+    expect(url.origin + url.pathname).toBe("https://graph.facebook.com/v26.0/17800000000000002/stories");
+    expect(url.searchParams.get("fields")).toBe("id,permalink");
+    expect(url.searchParams.has("access_token")).toBe(false);
+    expect(options.headers).toEqual({ Authorization: "Bearer system-user-token" });
+  });
+
+  it("shares an in-flight or empty Story lookup only for the same account", async () => {
+    respond({ data: [] });
+    respond({ data: [{ id: "17800000000000009" }] });
+
+    const first = getActiveInstagramStories("first-account-token", "17800000000000007");
+    const concurrent = getActiveInstagramStories("first-account-token", "17800000000000007");
+    expect(first).toBe(concurrent);
+    await expect(first).resolves.toEqual([]);
+    await expect(getActiveInstagramStories("second-account-token", "17800000000000008"))
+      .resolves.toEqual([{ id: "17800000000000009" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("resolves only the Instagram account shared by the customer", async () => {
