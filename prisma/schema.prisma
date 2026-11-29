@@ -16,6 +16,8 @@ model User {
   emailVerified DateTime?
   image         String?
   activeWorkspaceId String?
+  // Set when the user unsubscribes from operator announcements (not transactional email).
+  announcementsOptOutAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 

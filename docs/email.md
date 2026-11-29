@@ -60,3 +60,19 @@ e-mail, uma única vez, com o link para `/billing`
 - O controle de "já avisado" é um `OperationalEvent` com a mensagem
   `Trial ended notice sent`, sem o endereço de e-mail. Se o provedor recusar o
   envio, nada é gravado e a próxima rodada tenta de novo.
+
+## Descadastro dos comunicados
+
+Os comunicados enviados pelo operador (`/api/admin/broadcast`) são opcionais. Cada mensagem leva
+um link de descadastro próprio no rodapé e os cabeçalhos `List-Unsubscribe` e
+`List-Unsubscribe-Post` (RFC 8058), que fazem os provedores de e-mail mostrarem o botão de
+cancelar inscrição.
+
+- O link aponta para `/unsubscribe?u=<id>&t=<assinatura>`. A assinatura é um HMAC do id do
+  usuário com `NEXTAUTH_SECRET`; não exige login e não serve para outra pessoa.
+- Abrir o link só mostra a página de confirmação. O descadastro é gravado no `POST` (botão da
+  página ou pedido de um clique do provedor), em `User.announcementsOptOutAt`.
+- O envio seguinte ignora quem tem `announcementsOptOutAt` preenchido.
+- E-mails transacionais (link de login, boas-vindas, fim do teste) não são afetados.
+
+Para reinscrever alguém a pedido, limpe o campo `announcementsOptOutAt` desse usuário.
