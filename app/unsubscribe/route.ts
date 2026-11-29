@@ -30,9 +30,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { userId, valid } = read(request);
   if (!valid) return invalid();
-  await prisma.user.updateMany({
-    where: { id: userId, announcementsOptOutAt: null },
-    data: { announcementsOptOutAt: new Date() },
-  });
+  // A signed link for a user that no longer exists has nothing to record.
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  if (user) await prisma.announcementOptOut.upsert({ where: { userId }, create: { userId }, update: {} });
   return page("Descadastro confirmado", "<p>Você não receberá mais comunicados do PING CHAT.</p>");
 }

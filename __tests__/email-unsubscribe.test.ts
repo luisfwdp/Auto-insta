@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
-  context: vi.fn(), userFindUnique: vi.fn(), userFindMany: vi.fn(), userCount: vi.fn(), userUpdateMany: vi.fn(),
+  context: vi.fn(), userFindUnique: vi.fn(), userFindMany: vi.fn(), userCount: vi.fn(), optOutUpsert: vi.fn(),
   eventFindFirst: vi.fn(), eventCreate: vi.fn(),
 }));
 vi.mock("@/lib/workspace-access", () => ({ getCurrentWorkspaceContext: mocks.context }));
 vi.mock("@/lib/db/client", () => ({ prisma: {
-  user: { findUnique: mocks.userFindUnique, findMany: mocks.userFindMany, count: mocks.userCount, updateMany: mocks.userUpdateMany },
+  user: { findUnique: mocks.userFindUnique, findMany: mocks.userFindMany, count: mocks.userCount },
+  announcementOptOut: { upsert: mocks.optOutUpsert },
   operationalEvent: { findFirst: mocks.eventFindFirst, create: mocks.eventCreate },
 } }));
 
@@ -27,7 +28,8 @@ beforeEach(() => {
   vi.stubEnv("OPERATOR_EMAILS", "op@example.test");
   vi.stubEnv("RESEND_API_KEY", "anonymous-key");
   vi.stubEnv("EMAIL_FROM", "PING CHAT <contato@example.test>");
-  mocks.userUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.optOutUpsert.mockResolvedValue({});
+  mocks.userFindUnique.mockResolvedValue({ id: "user_a" });
 });
 
 describe("announcement unsubscribe link", () => {
@@ -43,16 +45,20 @@ describe("announcement unsubscribe link", () => {
     const response = await GET(new Request(link("user_a", unsubscribeToken("user_a"))));
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("Confirmar descadastro");
-    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.optOutUpsert).not.toHaveBeenCalled();
+  });
+
+  it("records nothing for a signed link whose user was deleted", async () => {
+    mocks.userFindUnique.mockResolvedValue(null);
+    const response = await POST(new Request(link("user_a", unsubscribeToken("user_a")), { method: "POST" }));
+    expect(response.status).toBe(200);
+    expect(mocks.optOutUpsert).not.toHaveBeenCalled();
   });
 
   it("records the opt-out on POST, once", async () => {
     const response = await POST(new Request(link("user_a", unsubscribeToken("user_a")), { method: "POST" }));
     expect(response.status).toBe(200);
-    expect(mocks.userUpdateMany).toHaveBeenCalledWith({
-      where: { id: "user_a", announcementsOptOutAt: null },
-      data: { announcementsOptOutAt: expect.any(Date) },
-    });
+    expect(mocks.optOutUpsert).toHaveBeenCalledWith({ where: { userId: "user_a" }, create: { userId: "user_a" }, update: {} });
   });
 
   it("rejects a forged or missing token", async () => {
@@ -60,7 +66,7 @@ describe("announcement unsubscribe link", () => {
       expect((await GET(new Request(url))).status).toBe(400);
       expect((await POST(new Request(url, { method: "POST" }))).status).toBe(400);
     }
-    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.optOutUpsert).not.toHaveBeenCalled();
   });
 });
 
@@ -79,7 +85,7 @@ describe("broadcast respects the opt-out", () => {
     }));
 
     expect(response.status).toBe(200);
-    expect(mocks.userFindMany.mock.calls[0][0].where).toMatchObject({ announcementsOptOutAt: null });
+    expect(mocks.userFindMany.mock.calls[0][0].where).toMatchObject({ announcementOptOut: { is: null } });
     const [message] = JSON.parse(fetchMock.mock.calls[0][1].body);
     const url = unsubscribeUrl("user_a");
     expect(message.text).toContain(url);

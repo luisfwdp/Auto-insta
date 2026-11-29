@@ -27,7 +27,7 @@ async function authorizeOperator() {
 }
 
 // Announcements are optional: people who unsubscribed are never included.
-const recipientsWhere = { email: { not: null }, emailVerified: { not: null }, announcementsOptOutAt: null };
+const recipientsWhere = { email: { not: null }, emailVerified: { not: null }, announcementOptOut: { is: null } };
 
 /** Preview: how many people a broadcast would reach and whether email is set up. */
 export async function GET() {

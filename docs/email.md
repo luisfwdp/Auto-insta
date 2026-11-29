@@ -71,8 +71,11 @@ cancelar inscrição.
 - O link aponta para `/unsubscribe?u=<id>&t=<assinatura>`. A assinatura é um HMAC do id do
   usuário com `NEXTAUTH_SECRET`; não exige login e não serve para outra pessoa.
 - Abrir o link só mostra a página de confirmação. O descadastro é gravado no `POST` (botão da
-  página ou pedido de um clique do provedor), em `User.announcementsOptOutAt`.
-- O envio seguinte ignora quem tem `announcementsOptOutAt` preenchido.
+  página ou pedido de um clique do provedor), como uma linha em `AnnouncementOptOut`.
+- O envio seguinte ignora quem tem linha em `AnnouncementOptOut`.
 - E-mails transacionais (link de login, boas-vindas, fim do teste) não são afetados.
 
-Para reinscrever alguém a pedido, limpe o campo `announcementsOptOutAt` desse usuário.
+Para reinscrever alguém a pedido, apague a linha desse usuário em `AnnouncementOptOut`.
+
+A tabela fica fora de `User` de propósito: o login lê todas as colunas de `User`, então uma
+coluna nova ali quebraria a autenticação se o código fosse publicado antes da migração.

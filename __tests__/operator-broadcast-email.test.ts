@@ -56,7 +56,7 @@ describe("operator broadcast email", () => {
   it("previews the audience without sending", async () => {
     const body = await (await GET()).json();
     expect(body.data).toMatchObject({ recipients: 2, configured: true, lastSentAt: null });
-    expect(mocks.userCount.mock.calls[0][0].where).toEqual({ email: { not: null }, emailVerified: { not: null }, announcementsOptOutAt: null });
+    expect(mocks.userCount.mock.calls[0][0].where).toEqual({ email: { not: null }, emailVerified: { not: null }, announcementOptOut: { is: null } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
