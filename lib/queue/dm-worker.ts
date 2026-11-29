@@ -42,7 +42,8 @@ import {
   type InstagramContext,
 } from "@/lib/instagram/provider";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
-import { storyIdFromPermalink, matchesStoryReplyScope } from "@/lib/automation/story-reply-scoping";
+import { getActiveInstagramStories } from "@/lib/meta/client";
+import { storyIdFromPermalink, matchesStoryReplyScope, publicStoryIdFromOwnedMedia } from "@/lib/automation/story-reply-scoping";
 import { reserveDMSlot, releaseDMSlot } from "@/lib/utils/rate-limiter";
 import {
   releaseWorkspaceDMReservation,
@@ -1359,13 +1360,41 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     && automation.directMessageSince.getTime() <= messageSentAt
     && matchKeywords(messageText, automation.keywords, automation.wholeWordMatch).matched
   );
-  if (recoveredFromConversation && !directCampaign) return;
+  const recoveredStoryReply = Boolean(recoveredFromConversation && storyId);
+  if (recoveredFromConversation && !directCampaign && !recoveredStoryReply) return;
+
+  let publicStoryId = storyId;
+  let storyLookupFailed = false;
+  if (storyId && !recoveredFromConversation) {
+    const storyCampaigns = automations.filter((campaign) => storyIdFromPermalink(campaign.postUrl));
+    const account = storyCampaigns[0]?.instagramAccount;
+    if (account?.provider === "META" && !storyCampaigns.some((campaign) =>
+      matchesStoryReplyScope({ ...campaign, incomingStoryId: storyId })
+    )) {
+      // Webhooks may send the Graph media ID instead of the ID in the permalink.
+      // If it cannot be resolved, leave the strict Story match in place.
+      try {
+        const context = await createInstagramContext(account);
+        if (context.provider === "META") {
+          const ownedStories = await getActiveInstagramStories(context.accessToken, account.instagramId);
+          publicStoryId = publicStoryIdFromOwnedMedia(ownedStories, storyId) ?? storyId;
+        }
+      } catch {
+        // Process existing non-Story matches before retrying the lookup.
+        storyLookupFailed = true;
+      }
+    }
+  }
 
   for (const automation of directCampaign ? [directCampaign] : automations) {
     if (automation.directMessageSince && !directCampaign) continue;
+    if (recoveredStoryReply && (
+      !storyIdFromPermalink(automation.postUrl) || messageSentAt === undefined
+      || messageSentAt < automation.updatedAt.getTime()
+    )) continue;
     // When a story permalink is configured, reject ordinary DMs and replies to
     // every other Story. An absent Meta story ID must fail closed.
-    if (!matchesStoryReplyScope({ postUrl: automation.postUrl, postId: automation.postId, incomingStoryId: storyId })) continue;
+    if (!matchesStoryReplyScope({ postUrl: automation.postUrl, postId: automation.postId, incomingStoryId: publicStoryId })) continue;
     const matchResult = automation.matchAnyWord
       ? { matched: true, matchedKeyword: null }
       : matchKeywords(
@@ -1618,6 +1647,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       throw error;
     }
   }
+  if (storyLookupFailed) throw new Error("Unable to resolve the Instagram Story from owned media");
 }
 
 async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {

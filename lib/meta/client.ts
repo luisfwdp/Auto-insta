@@ -520,6 +520,45 @@ export async function getRecentMediaComments(
     .slice(0, max);
 }
 
+type ActiveInstagramStory = { id: string; permalink?: string };
+const ACTIVE_STORY_CACHE_MS = 30_000;
+const MAX_STORY_CACHE_ACCOUNTS = 128;
+const ownedStoryReads = new Map<string, {
+  until: number;
+  read: Promise<ActiveInstagramStory[]>;
+}>();
+
+/** Map Graph IDs to public Story permalinks using only media this account owns.
+ * https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/stories/
+ */
+export function getActiveInstagramStories(
+  accessToken: string,
+  instagramId: string,
+): Promise<ActiveInstagramStory[]> {
+  const graphBase = instagramGraphBase();
+  const key = `${graphBase}:${instagramId}`;
+  const now = Date.now();
+  const cached = ownedStoryReads.get(key);
+  if (cached && cached.until > now) return cached.read;
+
+  const url = new URL(`${graphBase}/${instagramId}/stories`);
+  url.searchParams.set("fields", "id,permalink");
+  url.searchParams.set("limit", "100");
+  const read = fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(8_000),
+  }).then(handleResponse<{ data?: ActiveInstagramStory[] }>).then((result) => result.data ?? []);
+  // Concurrent jobs share both a successful lookup and a brief cooldown on
+  // failure. A failed lookup stays rejected so webhook jobs can retry it.
+  ownedStoryReads.delete(key);
+  ownedStoryReads.set(key, { until: now + ACTIVE_STORY_CACHE_MS, read });
+  if (ownedStoryReads.size > MAX_STORY_CACHE_ACCOUNTS) {
+    const oldest = ownedStoryReads.keys().next().value;
+    if (oldest !== undefined) ownedStoryReads.delete(oldest);
+  }
+  return read;
+}
+
 // --- Direct message inbox (Conversations API) ---------------------------
 
 export interface InstagramParticipant {
