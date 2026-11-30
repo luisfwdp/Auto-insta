@@ -17,7 +17,9 @@ Instagram ──webhook──▶ Vercel (web + API, projeto auto-insta) ──�
                                                               └──▶ Graph API da Meta (envio)
 ```
 
-- **Web** na Vercel: painel, OAuth, webhook, crons diários (`vercel.json`).
+- **Web** na Vercel: painel, OAuth, webhook, crons diários (`vercel.json`). As funções rodam em
+  `gru1` (São Paulo, `"regions"` em `vercel.json`), na mesma região do Supabase `sa-east-1` e do
+  worker na Fly (`gru`), para cada query não atravessar o continente.
 - **Worker** (`npm run worker`): processo contínuo que envia DMs, respostas públicas, verifica o
   follow gate e roda o reconciliador. Não pode rodar na Vercel.
 - Web e worker compartilham **o mesmo** `DATABASE_URL`, `REDIS_URL`, `ENCRYPTION_KEY` e
