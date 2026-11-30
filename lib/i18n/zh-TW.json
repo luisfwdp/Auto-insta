@@ -965,5 +965,12 @@
   "Support": "客服",
   "Data deletion": "資料刪除",
   "Skip to content": "跳至內容",
-  "Campaign preview": "活動預覽"
+  "Campaign preview": "活動預覽",
+  "Reel collaborators": "Reel 共同創作者",
+  "Enter up to {count} different Instagram usernames.": "請輸入最多 {count} 個不同的 Instagram 使用者名稱。",
+  "The publishing account cannot invite itself.": "發佈帳號無法邀請自己。",
+  "Collaborators require Facebook Login.": "邀請共同創作者需要透過 Facebook 登入連結帳號。",
+  "Trial Reels cannot include collaborators.": "試用 Reels 無法加入共同創作者。",
+  "Up to {count} profiles per Reel. Each person accepts the invite on Instagram.": "每部 Reel 最多可邀請 {count} 個帳號。受邀者須在 Instagram 接受邀請。",
+  "Separate up to {count} usernames with commas. Each person accepts the invite on Instagram.": "請以逗號分隔最多 {count} 個使用者名稱。受邀者須在 Instagram 接受邀請。"
 }

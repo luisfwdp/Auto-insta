@@ -11,6 +11,7 @@ export interface MediaAsset {
 export interface ScheduledPublication {
   id: string;
   caption?: string | null;
+  collaborators?: string[];
   type: "IMAGE_POST" | "REEL" | "CAROUSEL";
   scheduledFor?: string | null;
   publishedAt?: string | null;
@@ -24,6 +25,7 @@ export interface PublishingBatch {
   id: string;
   name: string;
   status: "DRAFT" | "SCHEDULED" | "RUNNING" | "PAUSED" | "COMPLETED" | "CANCELLED" | "FAILED";
+  collaborators?: string[];
   totalItems: number;
   publishedItems: number;
   failedItems: number;
@@ -35,4 +37,5 @@ export interface InstagramAccountOption {
   username: string;
   instagramId: string;
   name?: string | null;
+  canInviteReelCollaborators?: boolean;
 }

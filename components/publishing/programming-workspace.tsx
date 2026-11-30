@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import styles from "./publishing.module.css";
 import { publishingRequest, usePublishingData } from "./use-publishing";
 import type { ScheduledPublication } from "./types";
+import ReelCollaboratorsField, { validateCollaboratorInput } from "./reel-collaborators-field";
 import MediaUploader from "./media-uploader";
 
 export function monthDays(date: Date) {
@@ -31,6 +32,7 @@ export default function ProgrammingWorkspace() {
   const [selectedMedia, setSelectedMedia] = useState<string[]>([]);
   const [mediaType, setMediaType] = useState<"POST" | "REEL" | "CAROUSEL">("REEL");
   const [caption, setCaption] = useState("");
+  const [collaboratorInput, setCollaboratorInput] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -39,6 +41,8 @@ export default function ProgrammingWorkspace() {
   const [editingDate, setEditingDate] = useState("");
   const days = useMemo(() => monthDays(calendarMonth), [calendarMonth]);
   const effectiveAccount = accountId || data.accounts[0]?.id || "";
+  const publishingAccount = data.accounts.find(account => account.id === effectiveAccount);
+  const collaboration = validateCollaboratorInput(mediaType === "REEL" ? collaboratorInput : "", publishingAccount);
   const monthPublications = useMemo(() => data.publications.filter(item => item.scheduledFor && publicationIsInMonth(item.scheduledFor, calendarMonth)).sort((a, b) => Date.parse(a.scheduledFor!) - Date.parse(b.scheduledFor!)), [data.publications, calendarMonth]);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = new Date();
@@ -52,15 +56,15 @@ export default function ProgrammingWorkspace() {
   }
 
   async function createPublication(publishNow: boolean) {
-    if (!effectiveAccount || selectedMedia.length === 0) return;
+    if (!effectiveAccount || selectedMedia.length === 0 || collaboration.error) return;
     setSubmitting(true); setFeedback(null);
     try {
       await publishingRequest<ScheduledPublication>("/api/publishing/publications", {
         method: "POST",
-        body: JSON.stringify({ instagramAccountId: effectiveAccount, assetIds: selectedMedia, type: mediaType === "POST" ? "IMAGE_POST" : mediaType, reelMode: "STANDARD", caption, publishNow, scheduledFor: publishNow ? undefined : new Date(scheduledAt).toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+        body: JSON.stringify({ instagramAccountId: effectiveAccount, assetIds: selectedMedia, type: mediaType === "POST" ? "IMAGE_POST" : mediaType, reelMode: "STANDARD", collaborators: collaboration.names, caption, publishNow, scheduledFor: publishNow ? undefined : new Date(scheduledAt).toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       });
       setFeedback(publishNow ? t("Publication queued successfully.") : t("Publication scheduled successfully."));
-      setCaption(""); setSelectedMedia([]); setScheduledAt("");
+      setCaption(""); setCollaboratorInput(""); setSelectedMedia([]); setScheduledAt("");
       await data.refresh();
     } catch (cause) { setFeedback(cause instanceof Error ? cause.message : t("The request could not be completed.")); }
     finally { setSubmitting(false); }
@@ -87,8 +91,10 @@ export default function ProgrammingWorkspace() {
         <label className={styles.field}>{t("Instagram account")}<select className={styles.control} value={effectiveAccount} onChange={e => setAccountId(e.target.value)}><option value="">{t("Select an account")}</option>{data.accounts.map(a => <option key={a.id} value={a.id}>@{a.username}</option>)}</select></label>
         <label className={styles.field}>{t("Format")}<select className={styles.control} value={mediaType} onChange={e => setMediaType(e.target.value as typeof mediaType)}><option value="POST">{t("Post")}</option><option value="REEL">Reel</option><option value="CAROUSEL">{t("Carousel")}</option></select></label>
         <label className={styles.field}>{t("Caption")}<textarea className={styles.control} maxLength={2200} value={caption} onChange={e => setCaption(e.target.value)} placeholder={t("Write the caption and hashtags...")} /></label>
+        {mediaType === "REEL" && (publishingAccount?.canInviteReelCollaborators || collaboratorInput) &&
+          <ReelCollaboratorsField value={collaboratorInput} onChange={setCollaboratorInput} error={collaboration.error} disabled={submitting} />}
         <label className={styles.field}>{t("Date and time")}<input className={styles.control} type="datetime-local" value={scheduledAt} min={localDateTimeInput(new Date().toISOString())} onChange={e => setScheduledAt(e.target.value)} /></label>
-        <div className={styles.row}><button className={`${styles.button} ${styles.primary}`} disabled={submitting || !scheduledAt || !effectiveAccount || selectedMedia.length === 0} onClick={() => void createPublication(false)}>{t("Schedule")}</button><button className={styles.button} disabled={submitting || !effectiveAccount || selectedMedia.length === 0} onClick={() => void createPublication(true)}>{t("Publish now")}</button></div>
+        <div className={styles.row}><button className={`${styles.button} ${styles.primary}`} disabled={submitting || !!collaboration.error || !scheduledAt || !effectiveAccount || selectedMedia.length === 0} onClick={() => void createPublication(false)}>{t("Schedule")}</button><button className={styles.button} disabled={submitting || !!collaboration.error || !effectiveAccount || selectedMedia.length === 0} onClick={() => void createPublication(true)}>{t("Publish now")}</button></div>
       </div></section>
       <div className={styles.fields}>
         <section className={styles.panel}><h2>{t("Private media library")} · <span className={styles.counter}>{selectedMedia.length}</span></h2><MediaUploader onUploaded={data.refresh} />{data.loading ? <p className={styles.muted}>{t("Loading...")}</p> : data.media.length === 0 ? <p className={styles.notice}>{t("No media uploaded yet. Use the secure uploader to add photos or videos.")}</p> : <div className={styles.mediaGrid}>{data.media.map(asset => { const selected = selectedMedia.includes(asset.id); return <button type="button" key={asset.id} aria-pressed={selected} className={`${styles.media} ${selected ? styles.mediaSelected : ""}`} onClick={() => setSelectedMedia(items => selected ? items.filter(id => id !== asset.id) : mediaType === "CAROUSEL" ? [...items, asset.id].slice(0,10) : [asset.id])}><span className={styles.thumb}>{asset.mediaType === "VIDEO" ? "▶" : "▧"}</span><span className={styles.mediaName}>{asset.filename}</span></button>; })}</div>}</section>
@@ -110,6 +116,6 @@ export default function ProgrammingWorkspace() {
             {!monthPublications.length && <p className={styles.notice}>{t("No publications scheduled for this month.")}</p>}
           </>}
         </section>
-    <section className={styles.panel}><h2>{t("History and status")}</h2><div className={styles.list}>{data.publications.length === 0 ? <p className={styles.muted}>{t("No publications yet.")}</p> : data.publications.map(item => <article className={styles.listItem} id={`publication-${item.id}`} tabIndex={-1} key={item.id}><div><strong>{item.type === "REEL" ? "Reel" : t(item.type === "CAROUSEL" ? "Carousel" : "Post")}</strong> <span className={styles.status}>{statusLabels[item.status]}</span><p className={styles.muted}>{item.scheduledFor ? new Date(item.scheduledFor).toLocaleString(locale) : t("Publish immediately")}{item.lastError ? ` · ${item.lastError}` : ""}</p>{editingId === item.id && <div className={styles.row}><input aria-label={t("Date and time")} className={styles.control} type="datetime-local" value={editingDate} min={localDateTimeInput(new Date().toISOString())} onChange={event => setEditingDate(event.target.value)} /><button className={`${styles.button} ${styles.primary}`} disabled={!editingDate} onClick={() => void updatePublication(item.id,"reschedule",editingDate)}>{t("Save changes")}</button><button className={styles.button} onClick={() => { setEditingId(null); setEditingDate(""); }}>{t("Cancel")}</button></div>}</div><div className={styles.row}>{item.status === "DRAFT" && <button className={styles.button} onClick={() => void updatePublication(item.id,"publish")}>{t("Publish now")}</button>}{["DRAFT","SCHEDULED","FAILED"].includes(item.status) && <button className={styles.button} onClick={() => { setEditingId(item.id); setEditingDate(localDateTimeInput(item.scheduledFor)); }}>{t("Edit")}</button>}{["DRAFT","SCHEDULED","FAILED"].includes(item.status) && <button className={`${styles.button} ${styles.danger}`} onClick={() => void updatePublication(item.id,"cancel")}>{t("Cancel")}</button>}</div></article>)}</div></section>
+    <section className={styles.panel}><h2>{t("History and status")}</h2><div className={styles.list}>{data.publications.length === 0 ? <p className={styles.muted}>{t("No publications yet.")}</p> : data.publications.map(item => <article className={styles.listItem} id={`publication-${item.id}`} tabIndex={-1} key={item.id}><div><strong>{item.type === "REEL" ? "Reel" : t(item.type === "CAROUSEL" ? "Carousel" : "Post")}</strong> <span className={styles.status}>{statusLabels[item.status]}</span><p className={styles.muted}>{item.scheduledFor ? new Date(item.scheduledFor).toLocaleString(locale) : t("Publish immediately")}{item.lastError ? ` · ${item.lastError}` : ""}</p>{Boolean(item.collaborators?.length) && <p className={styles.muted}>{t("Reel collaborators")} · {item.collaborators?.map(name => `@${name}`).join(", ")}</p>}{editingId === item.id && <div className={styles.row}><input aria-label={t("Date and time")} className={styles.control} type="datetime-local" value={editingDate} min={localDateTimeInput(new Date().toISOString())} onChange={event => setEditingDate(event.target.value)} /><button className={`${styles.button} ${styles.primary}`} disabled={!editingDate} onClick={() => void updatePublication(item.id,"reschedule",editingDate)}>{t("Save changes")}</button><button className={styles.button} onClick={() => { setEditingId(null); setEditingDate(""); }}>{t("Cancel")}</button></div>}</div><div className={styles.row}>{item.status === "DRAFT" && <button className={styles.button} onClick={() => void updatePublication(item.id,"publish")}>{t("Publish now")}</button>}{["DRAFT","SCHEDULED","FAILED"].includes(item.status) && <button className={styles.button} onClick={() => { setEditingId(item.id); setEditingDate(localDateTimeInput(item.scheduledFor)); }}>{t("Edit")}</button>}{["DRAFT","SCHEDULED","FAILED"].includes(item.status) && <button className={`${styles.button} ${styles.danger}`} onClick={() => void updatePublication(item.id,"cancel")}>{t("Cancel")}</button>}</div></article>)}</div></section>
   </div>;
 }

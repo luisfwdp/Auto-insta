@@ -965,5 +965,12 @@
   "Support": "Atendimento",
   "Data deletion": "Exclusão de dados",
   "Skip to content": "Pular para o conteúdo",
-  "Campaign preview": "Prévia da campanha"
+  "Campaign preview": "Prévia da campanha",
+  "Reel collaborators": "Colaboradores do Reel",
+  "Enter up to {count} different Instagram usernames.": "Informe até {count} nomes de usuário diferentes do Instagram.",
+  "The publishing account cannot invite itself.": "A conta que vai publicar não pode convidar a si mesma.",
+  "Collaborators require Facebook Login.": "Para convidar colaboradores, conecte a conta pelo Facebook.",
+  "Trial Reels cannot include collaborators.": "Reels de teste não aceitam colaboradores.",
+  "Up to {count} profiles per Reel. Each person accepts the invite on Instagram.": "Até {count} perfis em cada Reel do lote. Cada pessoa aceita o convite no Instagram.",
+  "Separate up to {count} usernames with commas. Each person accepts the invite on Instagram.": "Separe até {count} nomes de usuário por vírgula. Cada pessoa aceita o convite no Instagram."
 }

@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import styles from "./publishing.module.css";
 import { publishingRequest, usePublishingData } from "./use-publishing";
 import type { PublishingBatch } from "./types";
+import ReelCollaboratorsField, { validateCollaboratorInput } from "./reel-collaborators-field";
 import MediaUploader from "./media-uploader";
 import { chronologicalDailySlots, orderBatchItems } from "@/lib/publishing/schedule";
 
@@ -45,12 +46,15 @@ export default function SpeedPostWorkspace() {
   const [order, setOrder] = useState<"SEQUENTIAL" | "MANUAL" | "RANDOM">("SEQUENTIAL");
   const [randomSeed, setRandomSeed] = useState("");
   const [caption, setCaption] = useState("");
+  const [collaboratorInput, setCollaboratorInput] = useState("");
   const [itemCaptions, setItemCaptions] = useState<Record<string, string>>({});
   const [trialReels, setTrialReels] = useState(false);
   const [startDate, setStartDate] = useState(() => new Date(Date.now() + 86_400_000).toISOString().slice(0,10));
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const effectiveAccount = accountId || data.accounts[0]?.id || "";
+  const publishingAccount = data.accounts.find(account => account.id === effectiveAccount);
+  const collaboration = validateCollaboratorInput(collaboratorInput, publishingAccount, trialReels);
   const videos = useMemo(() => data.media.filter(asset => asset.mediaType === "VIDEO"), [data.media]);
   const canSelectMore = mediaIds.length < MAX_SELECTED_MEDIA && videos.some(asset => !mediaIds.includes(asset.id));
   const orderedMediaIds = useMemo(() => {
@@ -84,11 +88,11 @@ export default function SpeedPostWorkspace() {
   }
 
   async function createBatch() {
-    if (!effectiveAccount || mediaIds.length === 0) return;
+    if (!effectiveAccount || mediaIds.length === 0 || collaboration.error) return;
     setSubmitting(true); setFeedback(null);
     try {
-      await publishingRequest<PublishingBatch>("/api/publishing/batches", { method: "POST", body: JSON.stringify({ name: name || t("Speed Post batch"), instagramAccountId: effectiveAccount, items: mediaIds.map(assetId => ({ assetId, caption: itemCaptions[assetId] || undefined, scheduledFor: scheduleMode === "CUSTOM" ? new Date(customDates[assetId]).toISOString() : undefined })), postsPerDay, scheduleMode, timeSlots: scheduleMode === "FIXED" ? slots : [], orderMode: order, randomSeed: order === "RANDOM" ? randomSeed : undefined, defaultCaption: caption, reelMode: trialReels ? "TRIAL" : "STANDARD", startsOn: startDate, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
-      setFeedback(t("Batch created and scheduled successfully.")); setMediaIds([]); setName("");
+      await publishingRequest<PublishingBatch>("/api/publishing/batches", { method: "POST", body: JSON.stringify({ name: name || t("Speed Post batch"), instagramAccountId: effectiveAccount, items: mediaIds.map(assetId => ({ assetId, caption: itemCaptions[assetId] || undefined, scheduledFor: scheduleMode === "CUSTOM" ? new Date(customDates[assetId]).toISOString() : undefined })), postsPerDay, scheduleMode, timeSlots: scheduleMode === "FIXED" ? slots : [], orderMode: order, randomSeed: order === "RANDOM" ? randomSeed : undefined, defaultCaption: caption, collaborators: collaboration.names, reelMode: trialReels ? "TRIAL" : "STANDARD", startsOn: startDate, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+      setFeedback(t("Batch created and scheduled successfully.")); setMediaIds([]); setName(""); setCollaboratorInput("");
       await data.refresh();
     } catch (cause) { setFeedback(cause instanceof Error ? cause.message : t("The request could not be completed.")); }
     finally { setSubmitting(false); }
@@ -116,7 +120,9 @@ export default function SpeedPostWorkspace() {
         {mediaIds.length > 0 && <details><summary className={styles.button}>{t("Individual settings")}</summary><div className={styles.fields}>{mediaIds.map((id,index) => <div className={styles.notice} key={id}><div className={styles.row}><strong>Reel {index+1}</strong>{order === "MANUAL" && <><button className={styles.button} onClick={() => moveMedia(index,-1)} disabled={index === 0} aria-label={t("Move earlier")}>↑</button><button className={styles.button} onClick={() => moveMedia(index,1)} disabled={index === mediaIds.length-1} aria-label={t("Move later")}>↓</button></>}</div>{scheduleMode === "CUSTOM" && <label className={styles.field}>{t("Custom date and time")}<input className={styles.control} type="datetime-local" value={customDates[id] ?? ""} onChange={e => setCustomDates(values => ({...values,[id]:e.target.value}))} /></label>}<label className={styles.field}>{t("Individual caption")}<textarea className={styles.control} maxLength={2200} value={itemCaptions[id] ?? ""} onChange={e => setItemCaptions(values => ({...values,[id]:e.target.value}))} placeholder={t("Use the default caption")} /></label></div>)}</div></details>}
         <label className={styles.row}><input type="checkbox" checked={trialReels} onChange={e => setTrialReels(e.target.checked)} /> <span>{t("Use Trial Reels when the account is eligible")}</span></label>
         {trialReels && <p className={styles.notice}>{t("Meta checks eligibility at publishing time. If the account is not eligible, the publication fails and is not silently published as a standard Reel.")}</p>}
-        <button className={`${styles.button} ${styles.primary}`} disabled={submitting || !effectiveAccount || mediaIds.length === 0 || (scheduleMode === "CUSTOM" && mediaIds.some(id => !customDates[id]))} onClick={() => void createBatch()}>{t("Create automatic calendar")}</button>
+        {((publishingAccount?.canInviteReelCollaborators && !trialReels) || collaboratorInput) &&
+          <ReelCollaboratorsField value={collaboratorInput} onChange={setCollaboratorInput} error={collaboration.error} disabled={submitting} batch />}
+        <button className={`${styles.button} ${styles.primary}`} disabled={submitting || !!collaboration.error || !effectiveAccount || mediaIds.length === 0 || (scheduleMode === "CUSTOM" && mediaIds.some(id => !customDates[id]))} onClick={() => void createBatch()}>{t("Create automatic calendar")}</button>
       </div></section>
       <div className={styles.fields}>
         <section className={styles.panel}>
@@ -137,6 +143,6 @@ export default function SpeedPostWorkspace() {
         <section className={styles.panel}><h2>{t("Generated calendar")} · {schedule.length ? Math.ceil(schedule.length / postsPerDay) : 0} {t("days")}</h2>{schedule.length === 0 ? <p className={styles.muted}>{t("Select media to preview the schedule.")}</p> : <div className={styles.list}>{schedule.slice(0,20).map((item,index) => <div className={styles.listItem} key={`${item.id}-${index}`}><span><strong>Reel {index+1}</strong><br/><span className={styles.muted}>{item.date.toLocaleString(locale,{dateStyle:"short",timeStyle:"short"})}</span></span><span className={styles.status}>{trialReels ? "Trial Reel" : "Reel"}</span></div>)}{schedule.length > 20 && <p className={styles.muted}>+ {schedule.length - 20} {t("scheduled items")}</p>}</div>}</section>
       </div>
     </div>
-    <section className={styles.panel}><h2>{t("Batches, progress and errors")}</h2><div className={styles.list}>{data.batches.length === 0 ? <p className={styles.muted}>{t("No Speed Post batches yet.")}</p> : data.batches.map(batch => { const done = batch.publishedItems + batch.failedItems; const percent = batch.totalItems ? Math.round(done / batch.totalItems * 100) : 0; return <article className={styles.listItem} key={batch.id}><div><strong>{batch.name}</strong> <span className={styles.status}>{batch.status}</span><p className={styles.muted}>{batch.publishedItems}/{batch.totalItems} {t("published")} · {batch.failedItems} {t("errors")}</p><div className={styles.progress} role="progressbar" aria-label={batch.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{width:`${percent}%`}} /></div></div><div className={styles.row}>{["SCHEDULED","RUNNING"].includes(batch.status) && <button className={styles.button} onClick={() => void batchAction(batch.id,"pause")}>{t("Pause")}</button>}{["PAUSED","FAILED"].includes(batch.status) && <button className={`${styles.button} ${styles.primary}`} onClick={() => void batchAction(batch.id,"resume")}>{t("Resume")}</button>}{!["COMPLETED","CANCELLED"].includes(batch.status) && <button className={`${styles.button} ${styles.danger}`} onClick={() => void batchAction(batch.id,"cancel")}>{t("Cancel")}</button>}</div></article>; })}</div></section>
+    <section className={styles.panel}><h2>{t("Batches, progress and errors")}</h2><div className={styles.list}>{data.batches.length === 0 ? <p className={styles.muted}>{t("No Speed Post batches yet.")}</p> : data.batches.map(batch => { const done = batch.publishedItems + batch.failedItems; const percent = batch.totalItems ? Math.round(done / batch.totalItems * 100) : 0; return <article className={styles.listItem} key={batch.id}><div><strong>{batch.name}</strong> <span className={styles.status}>{batch.status}</span><p className={styles.muted}>{batch.publishedItems}/{batch.totalItems} {t("published")} · {batch.failedItems} {t("errors")}</p>{Boolean(batch.collaborators?.length) && <p className={styles.muted}>{t("Reel collaborators")} · {batch.collaborators?.map(name => `@${name}`).join(", ")}</p>}<div className={styles.progress} role="progressbar" aria-label={batch.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{width:`${percent}%`}} /></div></div><div className={styles.row}>{["SCHEDULED","RUNNING"].includes(batch.status) && <button className={styles.button} onClick={() => void batchAction(batch.id,"pause")}>{t("Pause")}</button>}{["PAUSED","FAILED"].includes(batch.status) && <button className={`${styles.button} ${styles.primary}`} onClick={() => void batchAction(batch.id,"resume")}>{t("Resume")}</button>}{!["COMPLETED","CANCELLED"].includes(batch.status) && <button className={`${styles.button} ${styles.danger}`} onClick={() => void batchAction(batch.id,"cancel")}>{t("Cancel")}</button>}</div></article>; })}</div></section>
   </div>;
 }
