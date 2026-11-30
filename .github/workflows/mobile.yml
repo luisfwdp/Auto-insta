@@ -98,6 +98,81 @@ jobs:
           trap 'kill "$ping_next_pid" 2>/dev/null || true; rm -f "$PING_CHAT_SMOKE_MAILBOX"' EXIT
           curl --silent --fail --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:3108/privacy >/dev/null
           node --test scripts/test-mobile-http.mjs
+  android-native:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      APP_VARIANT: development
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Generate Android project
+        run: npx --no-install expo prebuild --platform android --no-install
+      - name: Build installable test APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager "platforms;android-37" "ndk;27.1.12297006"
+          cd android
+          ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ping-chat-android-test-apk
+          path: mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  ios-native:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      APP_VARIANT: development
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Generate iOS project
+        run: npx --no-install expo prebuild --platform ios --no-install
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild -version
+          (cd ios && pod install)
+          set -- ios/*.xcworkspace
+          workspace="$1"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/pingchat-ios" \
+            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/pingchat-xcode.log" 2>&1 || {
+              tail -180 "$RUNNER_TEMP/pingchat-xcode.log"
+              exit 1
+            }
+          set -- "$RUNNER_TEMP"/pingchat-ios/Build/Products/Release-iphonesimulator/*.app
+          test -d "$1"
+          ditto -c -k --keepParent "$1" "$RUNNER_TEMP/ping-chat-ios-simulator.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ping-chat-ios-simulator
+          path: ${{ runner.temp }}/ping-chat-ios-simulator.zip
+          if-no-files-found: error
+
   signed-build:
     if: github.event_name == 'workflow_dispatch'
     needs: [verify, shared-api]
