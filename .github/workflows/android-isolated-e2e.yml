@@ -1,0 +1,131 @@
+name: Android Isolated E2E
+on:
+  push:
+    branches: [test/f1-mobile-android-smoke]
+    paths:
+      - .github/workflows/android-isolated-e2e.yml
+      - scripts/test-mobile-android.py
+      - mobile/**
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-login:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pingchat_mobile_ci
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pingchat_mobile_ci
+      REDIS_URL: redis://127.0.0.1:6379
+      NEXTAUTH_URL: https://127.0.0.1:3108
+      NEXTAUTH_SECRET: ephemeral-loopback-android-only
+      NEXT_TELEMETRY_DISABLED: "1"
+      PING_CHAT_MOBILE_ENABLED: "true"
+      ALLOWED_EMAILS: mobile-owner-android-e2e@example.test
+      ALLOWED_EMAILS_REQUIRED: "true"
+      RESEND_API_KEY: re_fixture
+      EMAIL_FROM: Ping Chat Test <mobile-ci@example.test>
+      ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      EXPO_PUBLIC_PING_CHAT_URL: https://127.0.0.1:3108
+      APP_VARIANT: preview
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci && npm run db:generate && npm run db:migrate
+      - run: npm ci
+        working-directory: mobile
+      - name: Generate test-only TLS and Android project
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$RUNNER_TEMP/android-qa.key" -out "$RUNNER_TEMP/android-qa.pem" \
+            -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' \
+            -addext 'basicConstraints=critical,CA:TRUE'
+          chmod 600 "$RUNNER_TEMP/android-qa.key"
+          (cd mobile && npx --no-install expo prebuild --platform android --no-install)
+          source_dir=mobile/android/app/src/main
+          mkdir -p "$source_dir/res/raw" "$source_dir/res/xml"
+          cp "$RUNNER_TEMP/android-qa.pem" "$source_dir/res/raw/pingchat_qa_ca.pem"
+          cat > "$source_dir/res/xml/pingchat_qa_network.xml" <<'XML'
+          <network-security-config>
+            <domain-config cleartextTrafficPermitted="false">
+              <domain includeSubdomains="false">127.0.0.1</domain>
+              <trust-anchors><certificates src="@raw/pingchat_qa_ca"/></trust-anchors>
+            </domain-config>
+          </network-security-config>
+          XML
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("mobile/android/app/src/main/AndroidManifest.xml")
+          original = manifest.read_text()
+          assert original.count("<application ") == 1 and "android:networkSecurityConfig" not in original
+          manifest.write_text(original.replace(
+              "<application ", '<application android:networkSecurityConfig="@xml/pingchat_qa_network" ', 1,
+          ))
+          PY
+      - name: Build the loopback-only QA APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdk_manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit)"
+          test -x "$sdk_manager"
+          "$sdk_manager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
+          cd mobile/android
+          ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=x86_64
+      - name: Exercise login, cold deep link, session restoration and logout
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sdk_manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit)"
+          avd_manager="$(dirname "$sdk_manager")/avdmanager"
+          image='system-images;android-35;google_apis;x86_64'
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          "$sdk_manager" --sdk_root="$ANDROID_HOME" emulator "$image"
+          printf 'no\n' | "$avd_manager" create avd -n pingchat-e2e -k "$image" --force
+          "$ANDROID_HOME/emulator/emulator" -avd pingchat-e2e -no-window -gpu swiftshader_indirect \
+            -no-snapshot -no-audio -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          export PING_CHAT_SMOKE_MAILBOX="$(mktemp)"
+          export PING_CHAT_SMOKE_CERT="$RUNNER_TEMP/android-qa.pem"
+          NODE_OPTIONS='--import=./scripts/fixtures/capture-mobile-email.mjs' \
+            ./node_modules/.bin/next dev --hostname 127.0.0.1 --port 3108 \
+            --experimental-https --experimental-https-key "$RUNNER_TEMP/android-qa.key" \
+            --experimental-https-cert "$PING_CHAT_SMOKE_CERT" > "$RUNNER_TEMP/next.log" 2>&1 &
+          next_pid=$!
+          trap 'kill "$emulator_pid" "$next_pid" 2>/dev/null || true; rm -f "$PING_CHAT_SMOKE_MAILBOX"' EXIT
+          curl --silent --fail --retry 30 --retry-all-errors --retry-delay 1 \
+            --cacert "$PING_CHAT_SMOKE_CERT" "$NEXTAUTH_URL/privacy" >/dev/null
+          status="$(curl -sS --cacert "$PING_CHAT_SMOKE_CERT" -o /dev/null -w '%{http_code}' \
+            -H 'Content-Type: application/json' -d '{}' "$NEXTAUTH_URL/api/mobile/auth/request")"
+          test "$status" = 400
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          for _ in $(seq 1 150); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            kill -0 "$emulator_pid" || { tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            sleep 2
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          adb shell wm dismiss-keyguard
+          adb shell settings put system screen_off_timeout 600000
+          adb reverse tcp:3108 tcp:3108
+          adb install mobile/android/app/build/outputs/apk/release/app-release.apk
+          python3 scripts/test-mobile-android.py
