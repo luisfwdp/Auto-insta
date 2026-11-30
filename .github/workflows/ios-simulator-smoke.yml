@@ -1,0 +1,67 @@
+name: iOS Simulator Smoke
+on:
+  push:
+    branches: [test/f1-mobile-android-smoke]
+    paths: [.github/workflows/ios-simulator-smoke.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  launch-ios:
+    runs-on: macos-26
+    timeout-minutes: 13
+    steps:
+      - name: Download the unsigned iOS simulator build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 46531271343 --repo "$GITHUB_REPOSITORY" \
+            --name ping-chat-ios-simulator --dir "$RUNNER_TEMP/pingchat"
+          ditto -x -k "$RUNNER_TEMP/pingchat/ping-chat-ios-simulator.zip" "$RUNNER_TEMP/pingchat/app"
+      - name: Install, launch and verify the login screen
+        run: |
+          work="$RUNNER_TEMP/pingchat"
+          app_path="$(find "$work/app" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -d "$app_path"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app_path/Info.plist")"
+          test "$bundle_id" = 'app.pingchatbr.mobile.dev'
+          device="$(xcrun simctl list devices available -j | jq -r \
+            '[.devices[] | .[] | select(.name | startswith("iPhone"))] | first | .udid // empty')"
+          test -n "$device"
+          xcrun simctl bootstatus "$device" -b
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi \
+            --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+          xcrun simctl install "$device" "$app_path"
+          xcrun simctl launch "$device" "$bundle_id"
+          cat > "$work/read-screen.swift" <<'SWIFT'
+          import Foundation
+          import Vision
+
+          let request = VNRecognizeTextRequest()
+          request.recognitionLanguages = ["pt-BR", "en-US"]
+          let file = URL(fileURLWithPath: CommandLine.arguments[1])
+          try VNImageRequestHandler(url: file).perform([request])
+          let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+              .joined(separator: " ")
+              .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pt_BR"))
+          exit(text.contains("receber link de acesso") && text.contains("seu e-mail") ? 0 : 1)
+          SWIFT
+          swiftc "$work/read-screen.swift" -o "$work/read-screen"
+          for _ in $(seq 1 10); do
+            xcrun simctl io "$device" screenshot "$work/ping-chat-ios-login.png"
+            if "$work/read-screen" "$work/ping-chat-ios-login.png"; then
+              echo "The iOS simulator displayed the Ping Chat email login screen."
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ping-chat-ios-login-screen
+          path: ${{ runner.temp }}/pingchat/ping-chat-ios-login.png
+          if-no-files-found: ignore
