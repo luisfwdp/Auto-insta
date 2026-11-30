@@ -965,5 +965,21 @@
   "Support": "客服",
   "Data deletion": "資料刪除",
   "Skip to content": "跳至內容",
-  "Campaign preview": "活動預覽"
+  "Campaign preview": "活動預覽",
+  "Mass Download": "批次下載",
+  "Download Instagram Reels and posts or a YouTube video in its highest available resolution.": "下載 Instagram 的 Reels 和貼文，或以可用的最高解析度下載 YouTube 影片。",
+  "Enter an Instagram profile, Reel, or post link.": "請輸入 Instagram 個人檔案、Reel 或貼文連結。",
+  "Enter a YouTube video link.": "請輸入 YouTube 影片連結。",
+  "Video platform": "影片平台",
+  "YouTube link": "YouTube 連結",
+  "Download YouTube video": "下載 YouTube 影片",
+  "Install or reload the Chrome extension, check its ID, and try again.": "安裝或重新載入 Chrome 擴充功能，確認 ID 後再試一次。",
+  "Opening the Chrome extension…": "正在開啟 Chrome 擴充功能…",
+  "Confirm the download in the Chrome extension.": "請在 Chrome 擴充功能中確認下載。",
+  "Instagram link": "Instagram 連結",
+  "Number of Reels": "Reels 數量",
+  "Open in Chrome extension": "在 Chrome 擴充功能中開啟",
+  "Set up the Chrome extension": "設定 Chrome 擴充功能",
+  "Copy the ID for Ping Chat Mass Download from chrome://extensions.": "請從 chrome://extensions 複製 Ping Chat Mass Download 的 ID。",
+  "Chrome extension ID": "Chrome 擴充功能 ID"
 }

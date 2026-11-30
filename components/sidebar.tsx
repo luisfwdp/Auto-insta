@@ -22,6 +22,7 @@ const navItems = [
   { label: "Campaigns", href: "/campaigns" },
   { label: "Scheduling", href: "/scheduling" },
   { label: "Speed Post", href: "/speed-post" },
+  { label: "Mass Download", href: "/mass-download" },
   { label: "DM Logs", href: "/logs" },
   { label: "Settings", href: "/settings" },
   { label: "Billing and subscription", href: "/billing" },
