@@ -124,3 +124,10 @@ e a liberação de acesso do Ping Chat consultam a mesma conta Asaas já
 configurada para o workspace. Configure `BATIDA_AFFILIATE_CHECKOUT_SECRET`
 somente com a Batida apontando para o mesmo ambiente e a mesma conta Asaas.
 Retomadas seguem o fluxo de reuso e conciliação do checkout existente.
+
+Com `BATIDA_UNIVERSAL_AFFILIATE_ENABLED=true` e o checkout nativo do Pulso
+habilitado, o servidor registra o pedido na Batida antes de criar o checkout.
+O registro usa o e-mail verificado do titular autorizado do workspace e o
+código de indicação disponível. O Pulso notifica a Batida sobre pagamentos
+confirmados para calcular comissões. Ative o recurso após validar o receptor
+da Batida e configurar a mesma chave de indicação nos dois lados.
