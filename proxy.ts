@@ -19,6 +19,7 @@ export const PROTECTED_PREFIXES = [
   "/billing",
   "/scheduling",
   "/speed-post",
+  "/mass-download",
 ];
 
 function hasSessionCookie(request: NextRequest): boolean {
@@ -83,6 +84,7 @@ export const config = {
     "/billing/:path*",
     "/scheduling/:path*",
     "/speed-post/:path*",
+    "/mass-download/:path*",
     "/login",
     "/api/:path*",
   ],
