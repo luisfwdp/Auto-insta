@@ -1,0 +1,58 @@
+name: Mobile Android
+on:
+  push:
+    branches: [feat/f1-mobile-app]
+    paths:
+      - mobile/**
+      - lib/**
+      - components/campaign-validation.ts
+      - components/publishing/types.ts
+      - .github/workflows/mobile-android.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      APP_VARIANT: development
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Generate Android project
+        run: npx --no-install expo prebuild --platform android --no-install
+      - name: Build installable test APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdk_manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit)"
+          test -x "$sdk_manager"
+          "$sdk_manager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
+          cd android
+          ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+      - name: Verify test APK package and signature
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/pingchat-android-badging.txt"
+          grep -F "package: name='app.pingchatbr.mobile.dev'" "$RUNNER_TEMP/pingchat-android-badging.txt"
+          grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/pingchat-android-badging.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ping-chat-android-test-apk
+          path: mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
