@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { reelCollaboratorsSchema } from "./reel-collaborators";
 
 const caption = z.string().trim().max(2_200).optional().nullable();
 const timezone = z.string().trim().min(1).max(100).refine((value) => {
@@ -38,6 +39,7 @@ const publicationFields = z.object({
   instagramAccountId: z.string().min(1),
   type: z.enum(["IMAGE_POST", "CAROUSEL", "REEL"]),
   reelMode: z.enum(["STANDARD", "TRIAL"]).default("STANDARD"),
+  collaborators: reelCollaboratorsSchema.optional(),
   caption,
   assetIds: z.array(z.string().min(1)).min(1).max(10),
   scheduledFor: z.string().datetime({ offset: true }).optional().nullable(),
@@ -55,8 +57,11 @@ function validatePublicationShape(value: Partial<z.infer<typeof publicationField
   if (value.type && value.type !== "CAROUSEL" && value.assetIds && value.assetIds.length !== 1) {
     ctx.addIssue({ code: "custom", path: ["assetIds"], message: "This publication type accepts one media item" });
   }
-  if (value.type !== "REEL" && value.reelMode === "TRIAL") {
+  if (value.type && value.type !== "REEL" && value.reelMode === "TRIAL") {
     ctx.addIssue({ code: "custom", path: ["reelMode"], message: "Trial mode is only available for Reels" });
+  }
+  if (value.collaborators?.length && ((value.type && value.type !== "REEL") || value.reelMode === "TRIAL")) {
+    ctx.addIssue({ code: "custom", path: ["collaborators"], message: "Collaborators are available only for standard Reels" });
   }
 }
 
@@ -88,7 +93,11 @@ export const createBatchSchema = z.object({
   startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   defaultCaption: caption,
   reelMode: z.enum(["STANDARD", "TRIAL"]).default("STANDARD"),
+  collaborators: reelCollaboratorsSchema.optional(),
 }).superRefine((value, ctx) => {
+  if (value.collaborators?.length && value.reelMode === "TRIAL") {
+    ctx.addIssue({ code: "custom", path: ["collaborators"], message: "Collaborators are available only for standard Reels" });
+  }
   if (value.scheduleMode === "FIXED" && value.timeSlots.length < value.postsPerDay) {
     ctx.addIssue({ code: "custom", path: ["timeSlots"], message: "Provide at least one time slot per daily post" });
   }

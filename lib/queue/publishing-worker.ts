@@ -51,6 +51,7 @@ async function assertPublishingQuota(instagramId: string, accessToken: string) {
 async function mediaFor(publication: {
   type: "IMAGE_POST" | "CAROUSEL" | "REEL";
   reelMode: "STANDARD" | "TRIAL";
+  collaborators: string[];
   assets: Array<{ asset: { mediaType: "IMAGE" | "VIDEO"; storagePath: string } }>;
 }): Promise<PublishMediaInput> {
   const assets = await Promise.all(publication.assets.map(async ({ asset }) => ({
@@ -63,7 +64,9 @@ async function mediaFor(publication: {
   }
   if (publication.type === "REEL") {
     if (assets[0]?.kind !== "VIDEO") throw new Error("Reels require a video asset");
-    return { kind: "REEL", url: assets[0].url, trial: publication.reelMode === "TRIAL" };
+    return { kind: "REEL", url: assets[0].url, trial: publication.reelMode === "TRIAL",
+      ...(publication.collaborators?.length ? { collaborators: publication.collaborators } : {}),
+    };
   }
   return {
     kind: "CAROUSEL",

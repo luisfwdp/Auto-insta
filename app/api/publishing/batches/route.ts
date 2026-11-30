@@ -1,3 +1,4 @@
+import { reelCollaborationAccountError } from "@/lib/publishing/reel-collaborators-account";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
@@ -41,10 +42,12 @@ export async function POST(request: NextRequest) {
   const input = parsed.data;
   const assetIds = input.items.map((item) => item.assetId);
   const [account, assets] = await Promise.all([
-    prisma.instagramAccount.findFirst({ where: { id: input.instagramAccountId, workspaceId: context.workspaceId }, select: { id: true } }),
+    prisma.instagramAccount.findFirst({ where: { id: input.instagramAccountId, workspaceId: context.workspaceId }, select: { id: true, provider: true, username: true } }),
     prisma.publishingAsset.findMany({ where: { id: { in: assetIds }, workspaceId: context.workspaceId, status: "READY", mediaType: "VIDEO" }, select: { id: true, filename: true } }),
   ]);
   if (!account) return NextResponse.json({ success: false, error: "Instagram account not found" }, { status: 404 });
+  const collaborationError = reelCollaborationAccountError(account, input.collaborators);
+  if (collaborationError) return NextResponse.json({ success: false, error: collaborationError }, { status: 400 });
   if (assets.length !== assetIds.length) return NextResponse.json({ success: false, error: "Every Speed Post item must be an available video" }, { status: 400 });
 
   const denied = await commercialGate(context.workspaceId);
@@ -76,6 +79,7 @@ export async function POST(request: NextRequest) {
       timeSlots: input.timeSlots,
       defaultCaption: input.defaultCaption,
       reelMode: input.reelMode,
+      collaborators: input.collaborators,
       startsOn: new Date(`${input.startsOn}T00:00:00.000Z`),
       totalItems: ordered.length,
       randomSeed,
@@ -85,6 +89,7 @@ export async function POST(request: NextRequest) {
           instagramAccountId: input.instagramAccountId,
           type: "REEL",
           reelMode: input.reelMode,
+          collaborators: input.collaborators,
           caption: item.caption ?? input.defaultCaption,
           scheduledFor: schedule[index],
           timezone: input.timezone,

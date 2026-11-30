@@ -19,6 +19,7 @@ describe("official Instagram content publishing client", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -59,6 +60,27 @@ describe("official Instagram content publishing client", () => {
     expect(body.get("media_type")).toBe("REELS");
     expect(body.get("trial_params")).toBe('{"graduation_strategy":"MANUAL"}');
     expect(body.get("caption")).toBe("Legenda");
+  });
+
+  it("invites three collaborators when creating a standard Reel container", async () => {
+    const collaborators = ["artist.one", "artist_two", "artist3"];
+    vi.mocked(fetch).mockResolvedValueOnce(response({ id: "container-1" }));
+    await expect(createPublishContainer("ig-123", "fixture-token", {
+      kind: "REEL", url: "https://signed.example/reel.mp4", collaborators,
+    }, "Legenda")).resolves.toBe("container-1");
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("https://graph.facebook.com/v25.0/ig-123/media");
+    const payload = new URLSearchParams(String(init?.body));
+    expect(payload.get("collaborators")).toBe(JSON.stringify(collaborators));
+    expect(payload.has("trial_params")).toBe(false);
+  });
+
+  it.each(["trial", "legacy"])("guards collab payloads in %s mode", async mode => {
+    vi.stubEnv("INSTAGRAM_LOGIN_MODE", mode === "legacy" ? "legacy" : "facebook");
+    await expect(createPublishContainer("ig-123", "fixture-token", {
+      kind: "REEL", url: "https://signed.example/reel.mp4", collaborators: ["collaborator"], trial: mode === "trial",
+    }, "Legenda")).rejects.toThrow("Collaborators require");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("creates carousel children before its parent", async () => {

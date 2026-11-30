@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
+import { canInviteReelCollaborators } from "@/lib/publishing/reel-collaborators-account";
 import { prisma } from "@/lib/db/client";
 
 export const runtime = "nodejs";
@@ -22,13 +23,15 @@ export async function GET() {
   const instagramAccounts = await prisma.instagramAccount.findMany({
     where: { workspaceId },
     orderBy: { connectedAt: "desc" },
-    select: { id: true, username: true, instagramId: true, name: true },
+    select: { id: true, username: true, instagramId: true, name: true, provider: true },
   });
 
   return NextResponse.json({
     success: true,
     data: {
-      instagramAccounts,
+      instagramAccounts: instagramAccounts.map(({ provider, ...account }) => ({
+        ...account, canInviteReelCollaborators: canInviteReelCollaborators(provider),
+      })),
       selectedInstagramAccountId: instagramAccounts[0]?.id ?? null,
     },
   });

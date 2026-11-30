@@ -816,6 +816,7 @@ model ScheduledPublication {
   batchId            String?
   type               PublicationType
   reelMode           PublishingReelMode @default(STANDARD)
+  collaborators      String[]           @default([])
   caption            String?
   scheduledFor       DateTime?
   timezone           String
@@ -871,6 +872,7 @@ model SpeedPostBatch {
   timeSlots          Json
   defaultCaption     String?
   reelMode           PublishingReelMode   @default(STANDARD)
+  collaborators      String[]           @default([])
   startsOn           DateTime              @db.Date
   totalItems         Int                   @default(0)
   publishedItems     Int                   @default(0)

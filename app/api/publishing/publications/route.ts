@@ -1,3 +1,4 @@
+import { reelCollaborationAccountError } from "@/lib/publishing/reel-collaborators-account";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
@@ -33,7 +34,7 @@ async function context() {
 
 async function validateRelations(workspaceId: string, accountId: string, assetIds: string[]) {
   const [account, assets] = await Promise.all([
-    prisma.instagramAccount.findFirst({ where: { id: accountId, workspaceId }, select: { id: true } }),
+    prisma.instagramAccount.findFirst({ where: { id: accountId, workspaceId }, select: { id: true, provider: true, username: true } }),
     prisma.publishingAsset.findMany({ where: { id: { in: assetIds }, workspaceId, status: "READY" }, select: { id: true, mediaType: true } }),
   ]);
   return { account, assets, valid: Boolean(account) && assets.length === assetIds.length };
@@ -70,6 +71,8 @@ export async function POST(request: NextRequest) {
   const workspaceId = result.value!.workspaceId;
   const relations = await validateRelations(workspaceId, parsed.data.instagramAccountId, parsed.data.assetIds);
   if (!relations.account) return NextResponse.json({ success: false, error: "Instagram account not found" }, { status: 404 });
+  const collaborationError = reelCollaborationAccountError(relations.account, parsed.data.collaborators);
+  if (collaborationError) return NextResponse.json({ success: false, error: collaborationError }, { status: 400 });
   if (relations.assets.length !== parsed.data.assetIds.length) return NextResponse.json({ success: false, error: "One or more media items are unavailable" }, { status: 400 });
   if (parsed.data.type === "REEL" && relations.assets[0]?.mediaType !== "VIDEO") return NextResponse.json({ success: false, error: "A Reel requires a video" }, { status: 400 });
   if (parsed.data.type === "IMAGE_POST" && relations.assets[0]?.mediaType !== "IMAGE") return NextResponse.json({ success: false, error: "An image post requires a JPEG image" }, { status: 400 });
@@ -84,6 +87,7 @@ export async function POST(request: NextRequest) {
       instagramAccountId: parsed.data.instagramAccountId,
       type: parsed.data.type,
       reelMode: parsed.data.reelMode,
+      collaborators: parsed.data.collaborators,
       caption: parsed.data.caption,
       scheduledFor,
       timezone: parsed.data.timezone,
@@ -130,7 +134,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ success: true, data: cancelled });
   }
 
-  const changesContent = (["instagramAccountId", "type", "reelMode", "caption", "assetIds"] as const)
+  const changesContent = (["instagramAccountId", "type", "reelMode", "collaborators", "caption", "assetIds"] as const)
     .some((field) => parsed.data[field] !== undefined);
   if (existing.metaContainerId && changesContent) {
     return NextResponse.json({
@@ -145,6 +149,7 @@ export async function PATCH(request: NextRequest) {
     instagramAccountId: accountId,
     type: parsed.data.type ?? existing.type,
     reelMode: parsed.data.reelMode ?? existing.reelMode,
+    collaborators: parsed.data.collaborators ?? existing.collaborators,
     caption: parsed.data.caption === undefined ? existing.caption : parsed.data.caption,
     assetIds,
     scheduledFor: parsed.data.scheduledFor === undefined ? existing.scheduledFor?.toISOString() : parsed.data.scheduledFor,
@@ -153,7 +158,9 @@ export async function PATCH(request: NextRequest) {
   });
   if (!effective.success) return NextResponse.json({ success: false, error: "Invalid publication update", details: effective.error.flatten() }, { status: 400 });
   const relations = await validateRelations(workspaceId, accountId, assetIds);
-  if (!relations.valid) return NextResponse.json({ success: false, error: "Instagram account or media is unavailable" }, { status: 400 });
+  if (!relations.account || !relations.valid) return NextResponse.json({ success: false, error: "Instagram account or media is unavailable" }, { status: 400 });
+  const collaborationError = changesContent ? reelCollaborationAccountError(relations.account, effective.data.collaborators) : undefined;
+  if (collaborationError) return NextResponse.json({ success: false, error: collaborationError }, { status: 400 });
   if (effective.data.type === "REEL" && relations.assets[0]?.mediaType !== "VIDEO") return NextResponse.json({ success: false, error: "A Reel requires a video" }, { status: 400 });
   if (effective.data.type === "IMAGE_POST" && relations.assets[0]?.mediaType !== "IMAGE") return NextResponse.json({ success: false, error: "An image post requires a JPEG image" }, { status: 400 });
   const scheduledFor = parsed.data.action === "publish" ? new Date() : parsed.data.scheduledFor === undefined ? existing.scheduledFor : parsed.data.scheduledFor ? new Date(parsed.data.scheduledFor) : null;
@@ -164,11 +171,12 @@ export async function PATCH(request: NextRequest) {
 
   const publication = await prisma.$transaction(async (tx) => {
     const claimed = await tx.scheduledPublication.updateMany({
-      where: { id: existing.id, workspaceId, status: existing.status, ...(changesContent ? { metaContainerId: null } : {}) },
+      where: { id: existing.id, workspaceId, status: existing.status, updatedAt: existing.updatedAt, ...(changesContent ? { metaContainerId: null } : {}) },
       data: {
         instagramAccountId: parsed.data.instagramAccountId,
         type: parsed.data.type,
         reelMode: parsed.data.reelMode,
+        collaborators: parsed.data.collaborators,
         caption: parsed.data.caption,
         scheduledFor,
         timezone: parsed.data.timezone,

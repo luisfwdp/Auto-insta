@@ -20,6 +20,14 @@ O upload usa uma URL temporária específica para um objeto. A confirmação no
 servidor verifica existência, tamanho máximo e assinatura JPEG/ISO Base Media
 antes de disponibilizar a mídia na biblioteca.
 
+### Colaboradores em Reels
+
+O contrato de publicação aceita `collaborators` em Reels padrão. Informe até três nomes de usuário por Reel; a lista de um lote vale para cada Reel criado pelo Speed Post. Nomes podem começar com @, são normalizados e precisam ser distintos da conta publicadora. O worker envia os nomes no campo `collaborators` ao criar o container pela [API oficial da Meta com Facebook Login](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media). As pessoas convidadas aceitam a colaboração no Instagram. O recurso fica indisponível em Trial Reels e em conexões sem suporte a esse campo.
+
+Antes do merge do contrato, desative temporariamente **Auto-assign Custom Production Domains** para manter a versão atual servindo a produção enquanto a nova fica preparada. Veja [produção em estágios na Vercel](https://vercel.com/docs/deployments/promoting-a-deployment). Após o merge humano, aplique a migração aditiva `20261130190000_reel_collaborators` pelo workflow protegido. Verifique a versão do worker Fly e só então promova a Vercel. As APIs HTTP e MCP passam a aceitar convites a partir dessa promoção. Depois, libere a interface e reative a atribuição automática de domínios.
+
+As publicações e lotes já existentes recebem uma lista vazia. Em rollback, preserve as colunas e pause publicações com convites antes de voltar para um worker que não os envia.
+
 ## Fluxo operacional
 
 - **Programação:** cria rascunhos, agenda ou publica imediatamente imagens,
