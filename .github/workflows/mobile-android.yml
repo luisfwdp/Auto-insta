@@ -24,7 +24,8 @@ jobs:
       run:
         working-directory: mobile
     env:
-      APP_VARIANT: development
+      EXPO_PUBLIC_PING_CHAT_URL: ${{ vars.PING_CHAT_ANDROID_PREVIEW_URL }}
+      APP_VARIANT: ${{ vars.PING_CHAT_ANDROID_PREVIEW_URL && 'preview' || 'development' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -33,6 +34,9 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
+      - name: Verify staging API can accept login requests
+        if: env.APP_VARIANT == 'preview'
+        run: node scripts/check-preview.mjs
       - name: Generate Android project
         run: npx --no-install expo prebuild --platform android --no-install
       - name: Build installable test APK
@@ -49,10 +53,17 @@ jobs:
           apk=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/pingchat-android-badging.txt"
-          grep -F "package: name='app.pingchatbr.mobile.dev'" "$RUNNER_TEMP/pingchat-android-badging.txt"
+          package_suffix=dev
+          if [[ "$APP_VARIANT" == preview ]]; then package_suffix=preview; fi
+          grep -F "package: name='app.pingchatbr.mobile.$package_suffix'" "$RUNNER_TEMP/pingchat-android-badging.txt"
           grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/pingchat-android-badging.txt"
+          if [[ "$APP_VARIANT" == preview ]]; then
+            expected_origin="$(node -p 'new URL(process.env.EXPO_PUBLIC_PING_CHAT_URL).origin')"
+            unzip -p "$apk" assets/app.config | jq -e --arg origin "$expected_origin" \
+              '.extra.variant == "preview" and .extra.apiOrigin == $origin and .scheme == "pingchatmobile.preview"'
+          fi
       - uses: actions/upload-artifact@v7
         with:
-          name: ping-chat-android-test-apk
+          name: ${{ env.APP_VARIANT == 'preview' && 'ping-chat-android-preview-apk' || 'ping-chat-android-test-apk' }}
           path: mobile/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error

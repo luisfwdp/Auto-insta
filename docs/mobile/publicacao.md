@@ -55,3 +55,9 @@ Inventariar com o controlador os dados coletados e compartilhados no produto e n
 ## Atualizações e rollback
 
 O contrato mobile deve permanecer compatível com a versão anterior durante rollouts nas lojas. Publicar primeiro o backend compatível em homologação, depois o build interno e por último a release aprovada. Usar liberação gradual onde disponível. Em incidente, interromper rollout e desativar o acesso mobile com `PING_CHAT_MOBILE_ENABLED=false` se o problema afetar o backend. Preservar o banco, fila e assinaturas do serviço. Para falha em código nativo, preparar um binário corrigido com número superior e promover pelos testes internos. Não se usa atualização OTA nesta versão.
+
+## APK de homologação conectado
+
+No repositório GitHub, configure a variável pública `PING_CHAT_ANDROID_PREVIEW_URL` com a origem HTTPS do ambiente de homologação. O workflow **Mobile Android** na branch `feat/f1-mobile-app` verifica se as rotas alcançam a API do Ping Chat, se Postgres e Redis respondem e se o APK inclui a origem esperada. O artefato de homologação usa o identificador `app.pingchatbr.mobile.preview`.
+
+O backend precisa ter `PING_CHAT_MOBILE_ENABLED=true`, `NEXTAUTH_URL` igual à origem pública, Postgres e Redis isolados, remetente verificado no Resend e o e-mail de teste autorizado. A verificação do workflow faz uma requisição de login inválida para exercitar a validação sem disparar e-mail.

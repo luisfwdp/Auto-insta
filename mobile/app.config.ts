@@ -4,11 +4,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const variant = process.env.APP_VARIANT ?? "development";
   if (!["development", "preview", "production"].includes(variant)) throw new Error("Invalid APP_VARIANT");
   const productionOrigin = "https://www.pingchatbr.app";
-  const apiOrigin = new URL(process.env.EXPO_PUBLIC_PING_CHAT_URL ??
+  const configuredOrigin = process.env.EXPO_PUBLIC_PING_CHAT_URL?.trim();
+  if (variant === "preview" && !configuredOrigin) throw new Error("Set PING CHAT staging origin for preview builds");
+  const apiOrigin = new URL(configuredOrigin ||
     (variant === "production" ? productionOrigin : "https://pingchat-mobile-staging.invalid"));
   if (apiOrigin.protocol !== "https:" || apiOrigin.username || apiOrigin.password ||
     apiOrigin.pathname !== "/" || apiOrigin.search || apiOrigin.hash) throw new Error("Set a valid HTTPS origin for Ping Chat");
-  if (variant !== "production" && ["pingchatbr.app", "www.pingchatbr.app"].includes(apiOrigin.hostname))
+  const productionHosts = ["pingchatbr.app", "www.pingchatbr.app", "auto-insta-pi.vercel.app"];
+  if (variant !== "production" && productionHosts.includes(apiOrigin.hostname))
     throw new Error("Use an isolated staging backend with development or preview");
   const suffix = variant === "production" ? "" : variant === "preview" ? ".preview" : ".dev";
   const bundleId = `app.pingchatbr.mobile${suffix}`;
