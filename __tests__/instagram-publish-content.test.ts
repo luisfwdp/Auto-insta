@@ -19,6 +19,7 @@ describe("official Instagram content publishing client", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -80,7 +81,6 @@ describe("official Instagram content publishing client", () => {
       kind: "REEL", url: "https://signed.example/reel.mp4", collaborators: ["collaborator"], trial: mode === "trial",
     }, "Legenda")).rejects.toThrow("Collaborators require");
     expect(fetch).not.toHaveBeenCalled();
-    vi.unstubAllEnvs();
   });
 
   it("creates carousel children before its parent", async () => {

@@ -51,7 +51,7 @@ async function assertPublishingQuota(instagramId: string, accessToken: string) {
 async function mediaFor(publication: {
   type: "IMAGE_POST" | "CAROUSEL" | "REEL";
   reelMode: "STANDARD" | "TRIAL";
-  collaborators?: string[];
+  collaborators: string[];
   assets: Array<{ asset: { mediaType: "IMAGE" | "VIDEO"; storagePath: string } }>;
 }): Promise<PublishMediaInput> {
   const assets = await Promise.all(publication.assets.map(async ({ asset }) => ({
