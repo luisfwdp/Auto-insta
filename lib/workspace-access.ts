@@ -1,5 +1,6 @@
 import type { Workspace, WorkspaceRole } from "@/app/generated/prisma/client";
 import { getCurrentUserId } from "@/lib/auth";
+import { matchesMobileWorkspace } from "@/lib/mobile/request";
 import { prisma } from "@/lib/db/client";
 import { ensureWorkspaceForUser } from "@/lib/workspace";
 import { getSelectedWorkspaceMembership } from "@/lib/workspace-selection";
@@ -39,6 +40,7 @@ export async function getCurrentWorkspaceContext(): Promise<WorkspaceContext | n
   const membership = await getSelectedWorkspaceMembership(userId);
 
   if (membership) {
+    if (!(await matchesMobileWorkspace(membership.workspaceId))) return null;
     return {
       userId,
       workspaceId: membership.workspaceId,
@@ -52,6 +54,7 @@ export async function getCurrentWorkspaceContext(): Promise<WorkspaceContext | n
     select: { email: true },
   });
   const workspace = await ensureWorkspaceForUser(userId, user?.email);
+  if (!(await matchesMobileWorkspace(workspace.id))) return null;
   const createdMembership = await prisma.workspaceMember.findUnique({
     where: {
       workspaceId_userId: {
