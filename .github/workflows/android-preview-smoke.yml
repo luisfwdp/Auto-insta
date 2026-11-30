@@ -1,0 +1,92 @@
+name: Android Preview Smoke
+on:
+  push:
+    branches: [test/f1-mobile-android-smoke]
+    paths: [.github/workflows/android-preview-smoke.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  preview-login-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download the delivered preview APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 46535538992 --repo "$GITHUB_REPOSITORY" \
+            --name ping-chat-android-preview-apk --dir "$RUNNER_TEMP/pingchat"
+          sha256sum "$RUNNER_TEMP/pingchat/app-release.apk"
+      - name: Install APK, open login and request a magic link on Android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sdk_manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit)"
+          avd_manager="$(dirname "$sdk_manager")/avdmanager"
+          image='system-images;android-35;google_apis;x86_64'
+          test -x "$sdk_manager"
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          "$sdk_manager" --sdk_root="$ANDROID_HOME" emulator "$image"
+          printf 'no\n' | "$avd_manager" create avd -n pingchat-smoke -k "$image" --force
+          "$ANDROID_HOME/emulator/emulator" -avd pingchat-smoke -no-window -gpu swiftshader_indirect \
+            -no-snapshot -no-audio -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          for _ in $(seq 1 150); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            kill -0 "$emulator_pid" || { tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            sleep 2
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          adb shell wm dismiss-keyguard
+          adb shell settings put system screen_off_timeout 600000
+          adb install "$RUNNER_TEMP/pingchat/app-release.apk"
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import time
+          from xml.etree import ElementTree as ET
+
+          package = "app.pingchatbr.mobile.preview"
+
+          def adb(*args):
+              return subprocess.check_output(["adb", "shell", *args], timeout=25).decode()
+
+          def wait_for(predicate, description):
+              labels = []
+              for _ in range(14):
+                  try:
+                      adb("uiautomator", "dump", "/sdcard/pingchat.xml")
+                      ui = ET.fromstring(adb("cat", "/sdcard/pingchat.xml"))
+                  except (ET.ParseError, subprocess.SubprocessError):
+                      time.sleep(1)
+                      continue
+                  nodes = [node for node in ui.iter("node") if node.get("package") == package]
+                  labels = [node.get("text") or node.get("content-desc") for node in nodes]
+                  match = next((node for node in nodes if predicate(node)), None)
+                  if match is not None:
+                      return match
+                  time.sleep(1)
+              raise AssertionError(f"{description} missing. App labels: {labels}")
+
+          def tap(node):
+              left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+              adb("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+          def has_label(node, label):
+              return label in (node.get("text"), node.get("content-desc"))
+
+          assert "Status: ok" in adb("am", "start", "-W", "-n", f"{package}/.MainActivity")
+          tap(wait_for(lambda node: node.get("class") == "android.widget.EditText", "native email input"))
+          print("The delivered APK installed and opened the Android login screen.")
+          adb("input", "text", "android-verify@example.test")
+          adb("input", "keyevent", "KEYCODE_BACK")
+          tap(wait_for(lambda node: has_label(node, "Receber link de acesso"), "magic-link request button"))
+          wait_for(lambda node: has_label(node, "Reenviar link"), "server-accepted magic-link request")
+          print("The Android app received confirmation from the staging API for the synthetic login request.")
+          PY
