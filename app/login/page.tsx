@@ -177,6 +177,7 @@ export default async function LoginPage({
           {billingEnabled && <Link href={signup ? "/login" : "/login?mode=signup"} className="text-[#C7FF2F] hover:underline">
             {signup ? t("Already have an account? Sign in") : t("New here? Create an account")}
           </Link>}
+          <p>{t("By continuing, you accept our Terms and Privacy Policy.")}</p>
           <p><Link href="/privacy" className="hover:underline">{t("Privacy")}</Link>{" · "}<Link href="/terms" className="hover:underline">{t("Terms")}</Link></p>
         </div>
       </div>

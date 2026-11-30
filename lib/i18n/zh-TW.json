@@ -981,5 +981,6 @@
   "Open in Chrome extension": "在 Chrome 擴充功能中開啟",
   "Set up the Chrome extension": "設定 Chrome 擴充功能",
   "Copy the ID for Ping Chat Mass Download from chrome://extensions.": "請從 chrome://extensions 複製 Ping Chat Mass Download 的 ID。",
-  "Chrome extension ID": "Chrome 擴充功能 ID"
+  "Chrome extension ID": "Chrome 擴充功能 ID",
+  "By continuing, you accept our Terms and Privacy Policy.": "繼續即表示您接受我們的條款與隱私權政策。"
 }
