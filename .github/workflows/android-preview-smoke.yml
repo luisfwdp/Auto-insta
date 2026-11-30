@@ -30,7 +30,13 @@ jobs:
           test -x "$sdk_manager"
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           "$sdk_manager" --sdk_root="$ANDROID_HOME" emulator "$image"
-          printf 'no\n' | "$avd_manager" create avd -n pingchat-smoke -k "$image" --force
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pingchat-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$avd_manager" create avd -n pingchat-smoke -k "$image" \
+            --path "$ANDROID_AVD_HOME/pingchat-smoke.avd" --force
+          test -f "$ANDROID_AVD_HOME/pingchat-smoke.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pingchat-smoke
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" -avd pingchat-smoke -port 5554 -no-window -gpu swiftshader \
