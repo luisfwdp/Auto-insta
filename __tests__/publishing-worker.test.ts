@@ -239,6 +239,18 @@ describe("commercial publishing dispatch", () => {
     expect(mocks.publishContainer).not.toHaveBeenCalled();
   });
 
+  it("passes saved collaborator usernames with the original signed Reel source", async () => {
+    mocks.findFirst.mockResolvedValue({ ...publication, metaContainerId: null, collaborators: ["artist", "band"] });
+    mocks.createSignedDownload.mockResolvedValue("https://storage.example.test/original.mp4");
+    mocks.createPublishContainer.mockResolvedValue("container_1");
+    await processor()(job);
+    expect(mocks.createPublishContainer).toHaveBeenCalledExactlyOnceWith(
+      "instagram_1", expect.any(String), {
+        kind: "REEL", url: "https://storage.example.test/original.mp4", trial: false, collaborators: ["artist", "band"],
+      }, "Legenda",
+    );
+  });
+
   it("uses the persisted idempotency key and consumes one allowance only after confirmation", async () => {
     await processor()(job);
     expect(mocks.reserve).toHaveBeenCalledExactlyOnceWith("workspace_1", "PUBLICATION", "idempotency_1");

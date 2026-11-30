@@ -104,3 +104,9 @@ cada 30 minutos, sem gastar tentativas. Se passar 24 horas do horário agendado 
 segue o caminho normal de falha. Pausar ou cancelar o lote continua valendo durante a espera.
 
 Referência: https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit
+
+### Colaboradores em Reels
+
+O contrato de publicação aceita `collaborators` em Reels padrão. Informe até três nomes de usuário por Reel; a lista de um lote vale para cada Reel criado pelo Speed Post. Nomes podem começar com @, são normalizados e precisam ser distintos da conta publicadora. O worker envia os nomes no campo `collaborators` ao criar o container pela [API oficial da Meta com Facebook Login](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media). As pessoas convidadas aceitam a colaboração no Instagram. O recurso fica indisponível em Trial Reels e em conexões sem suporte a esse campo.
+
+Aplique a migração aditiva `20261130190000_reel_collaborators` antes de atualizar Vercel e Fly. Atualize o worker antes de liberar a interface que grava convites. As publicações e lotes já existentes recebem uma lista vazia. Em rollback, preserve as colunas e pause publicações com convites antes de voltar para um worker que não os envia.

@@ -4,7 +4,7 @@ import { MetaApiError, PermissionError, RateLimitError, TokenExpiredError } from
 /** Official flow: https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api */
 export type PublishMediaInput =
   | { kind: "IMAGE"; url: string }
-  | { kind: "REEL"; url: string; shareToFeed?: boolean; trial?: boolean; trialGraduationStrategy?: "MANUAL" | "SS_PERFORMANCE" }
+  | { kind: "REEL"; url: string; shareToFeed?: boolean; trial?: boolean; collaborators?: string[]; trialGraduationStrategy?: "MANUAL" | "SS_PERFORMANCE" }
   | { kind: "CAROUSEL"; children: Array<{ kind: "IMAGE" | "VIDEO"; url: string }> };
 export interface ContentPublishingLimit { quotaUsage: number; quotaTotal: number; quotaDurationSeconds: number }
 export interface PublishResult { containerId: string; mediaId: string }
@@ -66,6 +66,10 @@ export async function createPublishContainer(instagramAccountId: string, accessT
   if (media.kind === "IMAGE") return createContainer(instagramAccountId, accessToken, { image_url: media.url, caption });
   if (media.kind === "REEL") {
     const params: Record<string, string> = { media_type: "REELS", video_url: media.url, caption, share_to_feed: String(media.shareToFeed ?? true) };
+    if (media.collaborators?.length) {
+      if (!usesFacebookGraph() || media.trial) throw new PermissionError("Collaborators require a standard Reel and Facebook Login");
+      params.collaborators = JSON.stringify(media.collaborators);
+    }
     // Official SDK field: https://github.com/facebook/facebook-php-business-sdk/blob/main/src/FacebookAds/Object/IGUser.php
     // Never fake eligibility: Meta accepts or rejects trial_params for this account.
     if (media.trial) params.trial_params = JSON.stringify({ graduation_strategy: media.trialGraduationStrategy ?? "MANUAL" });

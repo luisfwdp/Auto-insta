@@ -1,5 +1,5 @@
 vi.mock("@/lib/api/request-rate-limit", () => ({ requestLimitResponse: vi.fn(async () => null) }));
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
@@ -29,7 +29,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 const publication = {
   id: "publication", workspaceId: "workspace", instagramAccountId: "account", status: "DRAFT",
   type: "REEL", reelMode: "STANDARD", caption: "Caption", scheduledFor: null, timezone: "UTC",
-  metaContainerId: null, assets: [{ assetId: "asset", position: 0 }],
+  metaContainerId: null, updatedAt: new Date("2030-01-01"), assets: [{ assetId: "asset", position: 0 }],
 };
 const publicationInput = publicationInputSchema.parse({
   instagramAccountId: "account", type: "REEL", assetIds: ["asset"], timezone: "UTC",
@@ -61,6 +61,56 @@ beforeEach(() => {
   mocks.batch.create.mockResolvedValue({ id: "batch" });
   mocks.batch.updateMany.mockResolvedValue({ count: 1 });
   mocks.transaction.mockImplementation(async operation => operation({ scheduledPublication: mocks.publication, speedPostBatch: mocks.batch }));
+});
+
+describe("Reel collaborations through the publishing routes", () => {
+  beforeEach(() => {
+    vi.stubEnv("INSTAGRAM_LOGIN_MODE", "facebook");
+    mocks.access.mockResolvedValue(undefined);
+    mocks.account.mockResolvedValue({ id: "account", username: "publisher", provider: "META" });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("normalizes and stores collaborators for Programação and each Speed Post Reel", async () => {
+    const collaborators = [" @Artist.One ", "@Artist_Two", "ARTIST3"];
+    const normalized = ["artist.one", "artist_two", "artist3"];
+    expect((await publications.POST(request("publications", "POST", { ...publicationInput, collaborators }))).status).toBe(201);
+    expect((await batches.POST(request("batches", "POST", { ...batchInput, collaborators }))).status).toBe(201);
+    expect(mocks.publication.create.mock.calls[0][0].data.collaborators).toEqual(normalized);
+    const batchData = mocks.batch.create.mock.calls[0][0].data;
+    expect(batchData.collaborators).toEqual(normalized);
+    expect(batchData.publications.create[0].collaborators).toEqual(normalized);
+    expect(mocks.account).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "account", workspaceId: "workspace" } }));
+  });
+
+  it.each([
+    { collaborators: ["publisher"] }, { collaborators: ["@Artist", "artist"] },
+    { collaborators: ["a", "b", "c", "d"] }, { collaborators: ["https://instagram.com/artist"] },
+  ])("rejects invalid collaborators %#", async ({ collaborators }) => {
+    expect((await publications.POST(request("publications", "POST", { ...publicationInput, collaborators }))).status).toBe(400);
+    expect(mocks.publication.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects Trial Reels and unavailable Facebook connections without creating records", async () => {
+    const collaborators = ["artist"];
+    expect((await batches.POST(request("batches", "POST", { ...batchInput, reelMode: "TRIAL", collaborators }))).status).toBe(400);
+    vi.stubEnv("INSTAGRAM_LOGIN_MODE", "legacy");
+    expect((await publications.POST(request("publications", "POST", { ...publicationInput, collaborators }))).status).toBe(400);
+    expect(mocks.batch.create).not.toHaveBeenCalled();
+    expect(mocks.publication.create).not.toHaveBeenCalled();
+  });
+
+  it("preserves omitted collaborators, supports clearing them, and locks changes after container creation", async () => {
+    const path = "publications?id=publication";
+    mocks.publication.findFirst.mockResolvedValue({ ...publication, collaborators: ["artist"] });
+    expect((await publications.PATCH(request(path, "PATCH", { caption: "Edited" }))).status).toBe(200);
+    expect(mocks.publication.updateMany.mock.calls[0][0].data.collaborators).toBeUndefined();
+    expect((await publications.PATCH(request(path, "PATCH", { reelMode: "TRIAL" }))).status).toBe(400);
+    expect((await publications.PATCH(request(path, "PATCH", { reelMode: "TRIAL", collaborators: [] }))).status).toBe(200);
+    expect(mocks.publication.updateMany.mock.calls[1][0].data.collaborators).toEqual([]);
+    mocks.publication.findFirst.mockResolvedValue({ ...publication, metaContainerId: "meta-container" });
+    expect((await publications.PATCH(request(path, "PATCH", { collaborators: ["artist"] }))).status).toBe(409);
+  });
 });
 
 describe("commercial publishing HTTP access", () => {

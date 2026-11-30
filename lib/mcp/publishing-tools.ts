@@ -1,3 +1,4 @@
+import { reelCollaborationAccountError } from "@/lib/publishing/reel-collaborators-account";
 import { randomUUID } from "node:crypto";
 import { assertCommercialAccess } from "@/lib/billing/commercial-access";
 import { BillingError } from "@/lib/billing/config";
@@ -48,11 +49,11 @@ const publicationInclude = {
 export function createPrismaMcpPublishingService(workspace?: string): McpPublishingService {
   const workspaceId = configuredWorkspaceId(workspace);
 
-  async function assertRelations(accountId: string, assetIds: string[], videosOnly = false) {
+  async function assertRelations(accountId: string, assetIds: string[], collaborators?: string[], videosOnly = false) {
     const [account, assets] = await Promise.all([
       prisma.instagramAccount.findFirst({
         where: { id: accountId, workspaceId },
-        select: { id: true },
+        select: { id: true, provider: true, username: true },
       }),
       prisma.publishingAsset.findMany({
         where: {
@@ -65,6 +66,8 @@ export function createPrismaMcpPublishingService(workspace?: string): McpPublish
       }),
     ]);
     if (!account) throw new Error("Instagram account not found in the authorized workspace");
+    const collaborationError = reelCollaborationAccountError(account, collaborators);
+    if (collaborationError) throw new Error(collaborationError);
     if (assets.length !== assetIds.length) throw new Error("One or more media items are unavailable");
     return assets;
   }
@@ -108,7 +111,7 @@ export function createPrismaMcpPublishingService(workspace?: string): McpPublish
     },
     async createPublication(input) {
       await assertCommercialAccess(workspaceId);
-      const assets = await assertRelations(input.instagramAccountId, input.assetIds);
+      const assets = await assertRelations(input.instagramAccountId, input.assetIds, input.collaborators);
       if (input.type === "REEL" && assets[0]?.mediaType !== "VIDEO") {
         throw new Error("A Reel requires a video");
       }
@@ -126,6 +129,7 @@ export function createPrismaMcpPublishingService(workspace?: string): McpPublish
           instagramAccountId: input.instagramAccountId,
           type: input.type,
           reelMode: input.reelMode,
+          collaborators: input.collaborators,
           caption: input.caption,
           scheduledFor,
           timezone: input.timezone,
@@ -141,7 +145,7 @@ export function createPrismaMcpPublishingService(workspace?: string): McpPublish
     async createBatch(input) {
       await assertCommercialAccess(workspaceId);
       const assetIds = input.items.map((item) => item.assetId);
-      const assets = await assertRelations(input.instagramAccountId, assetIds, true);
+      const assets = await assertRelations(input.instagramAccountId, assetIds, input.collaborators, true);
       const randomSeed = input.orderMode === "RANDOM" ? randomUUID() : null;
       const filenames = new Map(assets.map((asset) => [asset.id, asset.filename]));
       const ordered = orderBatchItems(
@@ -169,6 +173,7 @@ export function createPrismaMcpPublishingService(workspace?: string): McpPublish
           timeSlots: input.timeSlots,
           defaultCaption: input.defaultCaption,
           reelMode: input.reelMode,
+          collaborators: input.collaborators,
           startsOn: new Date(`${input.startsOn}T00:00:00.000Z`),
           totalItems: ordered.length,
           randomSeed,
@@ -178,6 +183,7 @@ export function createPrismaMcpPublishingService(workspace?: string): McpPublish
               instagramAccountId: input.instagramAccountId,
               type: "REEL",
               reelMode: input.reelMode,
+              collaborators: input.collaborators,
               caption: item.caption ?? input.defaultCaption,
               scheduledFor: schedule[index],
               timezone: input.timezone,
