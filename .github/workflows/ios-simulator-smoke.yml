@@ -32,8 +32,6 @@ jobs:
           test -n "$device"
           xcrun simctl bootstatus "$device" -b
           trap 'xcrun simctl shutdown "$device" || true' EXIT
-          xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi \
-            --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
           xcrun simctl install "$device" "$app_path"
           xcrun simctl launch "$device" "$bundle_id"
           cat > "$work/read-screen.swift" <<'SWIFT'
