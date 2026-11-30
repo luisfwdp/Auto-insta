@@ -107,6 +107,6 @@ Referência: https://developers.facebook.com/docs/instagram-platform/instagram-g
 
 ### Envio dos arquivos originais
 
-Programação e Speed Post enviam o arquivo original diretamente ao Storage privado. O navegador não muda resolução, bitrate, codec, duração ou tamanho. Lotes usam até três transferências em paralelo, com reserva de espaço em ordem de seleção. A confirmação lê o tamanho real e os primeiros 32 bytes na mesma consulta ao Storage. Os cartões de vídeo do upload não carregam prévias, evitando abrir todos os arquivos de um lote no navegador.
+Programação e Speed Post enviam o arquivo original diretamente ao Storage privado. O navegador não muda resolução, bitrate, codec, duração ou tamanho. Lotes usam até três transferências em paralelo, com a primeira tentativa de reserva em ordem de seleção. Arquivos temporariamente bloqueados pela cota são reenviados à etapa de reserva em série depois do lote. A confirmação lê o tamanho real e os primeiros 32 bytes na mesma consulta ao Storage. Os cartões de vídeo do upload não carregam prévias, evitando abrir todos os arquivos de um lote no navegador.
 
 A velocidade depende da conexão. A Meta pode recodificar o vídeo após receber o original. Para Reels verticais, prefira exportar em 1080 × 1920 com H.264 e respeitar os [limites atuais de vídeo da Meta](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media#reels-specs).

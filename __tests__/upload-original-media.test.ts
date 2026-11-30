@@ -81,6 +81,7 @@ describe("original media upload", () => {
     const report = vi.fn();
     expect(await uploadOriginalMedia(files, report)).toBe(2);
     expect(attempts.get(files[1].name)).toBe(2);
+    expect(report).toHaveBeenCalledWith(1, "waiting");
     expect(puts).toEqual([files[0].name, files[2].name, files[1].name]);
     expect(report).toHaveBeenCalledWith(2, "failed", expect.any(Error));
   });

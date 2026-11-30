@@ -3,7 +3,7 @@ import { PublishingRequestError, publishingRequest } from "./use-publishing";
 const MAX_PARALLEL_UPLOADS = 3;
 const MEDIA_API = "/api/publishing/media";
 
-type Report = (index: number, state: "uploading" | "verifying" | "ready" | "failed", error?: unknown) => void;
+type Report = (index: number, state: "waiting" | "uploading" | "verifying" | "ready" | "failed", error?: unknown) => void;
 
 export async function uploadOriginalMedia(files: readonly File[], report: Report) {
   let next = 0;
@@ -32,6 +32,7 @@ export async function uploadOriginalMedia(files: readonly File[], report: Report
         // This rejection happens before issuing a URL, so it is safe to retry once serially.
         if (allowDeferral && error instanceof PublishingRequestError && error.code === "COMMERCIAL_STORAGE_LIMIT") {
           deferred.push(index);
+          report(index, "waiting");
           return;
         }
         throw error;

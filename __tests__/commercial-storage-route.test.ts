@@ -47,6 +47,14 @@ describe("publishing media commercial route", () => {
     state.role = role; expect((await POST(req("POST", { ...input, workspaceId: "foreign_workspace" }))).status).toBe(201);
     expect(commercial.prepare).toHaveBeenCalledWith("workspace_a", input);
   });
+  it("reports a storage quota rejection before exposing a signed upload", async () => {
+    commercial.prepare.mockRejectedValue(new CommercialStorageError("COMMERCIAL_STORAGE_LIMIT", 409));
+    const response = await POST(req("POST", input));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      success: false, error: "Media storage request could not be completed.", code: "COMMERCIAL_STORAGE_LIMIT",
+    });
+  });
   it("requires authentication and write role before any storage operations", async () => {
     state.authenticated = false; expect((await POST(req("POST", input))).status).toBe(401);
     state.authenticated = true; state.role = "MEMBER";
