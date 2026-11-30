@@ -100,8 +100,10 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           "$sdk_manager" --sdk_root="$ANDROID_HOME" emulator "$image"
           printf 'no\n' | "$avd_manager" create avd -n pingchat-e2e -k "$image" --force
-          "$ANDROID_HOME/emulator/emulator" -avd pingchat-e2e -no-window -gpu swiftshader_indirect \
-            -no-snapshot -no-audio -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -avd pingchat-e2e -port 5554 -no-window -gpu swiftshader \
+            -no-snapshot -no-audio -no-boot-anim -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
           export PING_CHAT_SMOKE_MAILBOX="$(mktemp)"
           export PING_CHAT_SMOKE_CERT="$RUNNER_TEMP/android-qa.pem"
@@ -117,13 +119,17 @@ jobs:
             -H 'Content-Type: application/json' -d '{}' "$NEXTAUTH_URL/api/mobile/auth/request")"
           test "$status" = 400
           export ANDROID_SERIAL=emulator-5554
-          timeout 180 adb wait-for-device
+          booted=0
           for _ in $(seq 1 150); do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            kill -0 "$emulator_pid" || { tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            kill -0 "$emulator_pid" || { tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
+              booted=1
+              break
+            fi
             sleep 2
           done
-          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          if [[ "$booted" != 1 ]]; then tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+          adb devices
           adb shell wm dismiss-keyguard
           adb shell settings put system screen_off_timeout 600000
           adb reverse tcp:3108 tcp:3108
