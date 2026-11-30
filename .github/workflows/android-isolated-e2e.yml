@@ -99,7 +99,13 @@ jobs:
           image='system-images;android-35;google_apis;x86_64'
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           "$sdk_manager" --sdk_root="$ANDROID_HOME" emulator "$image"
-          printf 'no\n' | "$avd_manager" create avd -n pingchat-e2e -k "$image" --force
+          export ANDROID_USER_HOME="$RUNNER_TEMP/pingchat-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$avd_manager" create avd -n pingchat-e2e -k "$image" \
+            --path "$ANDROID_AVD_HOME/pingchat-e2e.avd" --force
+          test -f "$ANDROID_AVD_HOME/pingchat-e2e.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pingchat-e2e
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" -avd pingchat-e2e -port 5554 -no-window -gpu swiftshader \
