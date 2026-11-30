@@ -38,7 +38,7 @@ function redirectWithError(redirectUri: string, state: string, error: string) {
   const url = new URL(redirectUri);
   url.searchParams.set("error", error);
   url.searchParams.set("state", state);
-  return NextResponse.redirect(url, { headers: { "cache-control": "no-store" } });
+  return NextResponse.redirect(url, { status: 303, headers: { "cache-control": "no-store" } });
 }
 
 function authorizationInput(params: URLSearchParams | FormData) {
@@ -53,7 +53,7 @@ function authorizationInput(params: URLSearchParams | FormData) {
     code_challenge: get("code_challenge"),
     code_challenge_method: get("code_challenge_method"),
     state: get("state"),
-    scope: get("scope"),
+    scope: get("scope") || undefined,
     resource: get("resource") || undefined,
   };
 }
@@ -130,7 +130,7 @@ export async function POST(request: NextRequest) {
     const target = new URL(resolved.request.redirect_uri);
     target.searchParams.set("code", code);
     target.searchParams.set("state", resolved.request.state);
-    const response = NextResponse.redirect(target, { headers: { "cache-control": "no-store" } });
+    const response = NextResponse.redirect(target, { status: 303, headers: { "cache-control": "no-store" } });
     response.cookies.delete(CONSENT_COOKIE);
     return response;
   } catch (error) {

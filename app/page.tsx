@@ -438,6 +438,7 @@ export default async function Home() {
             <nav aria-label="Footer navigation">
               <a href={GITHUB_URL}>GitHub</a>
               <Link href="/pricing">{tr("Preços", "Pricing")}</Link>
+              <Link href="/docs/mcp">{tr("Integrações com IA", "AI integrations")}</Link>
               <a href={SETUP_DOCS_URL}>{tr("Guia de configuração", "Setup guide")}</a>
               <Link href="/privacy">{tr("Privacidade", "Privacy")}</Link>
               <Link href="/terms">{tr("Termos", "Terms")}</Link>

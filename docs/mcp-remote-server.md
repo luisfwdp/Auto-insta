@@ -33,6 +33,8 @@ Available scopes:
 Removing a membership or downgrading it to `MEMBER` removes write tools on the next call.
 Revoked and expired grants/tokens return `401` with RFC 9728 resource metadata discovery.
 
+O [guia público de conexão](https://www.pingchatbr.app/docs/mcp) traz os passos de configuração e um pedido de campanha pronto para copiar.
+
 ## ChatGPT
 
 In ChatGPT Plugins, add a custom MCP server and enter the `/api/mcp` URL. Choose OAuth when
@@ -45,7 +47,8 @@ Reference: [OpenAI remote MCP documentation](https://developers.openai.com/api/d
 ## Claude
 
 In Claude, open **Customize → Connectors → Add custom connector**, enter the `/api/mcp` URL,
-and use the detected OAuth configuration. Each user signs in and chooses their own workspace;
+and use the detected OAuth configuration. Choose **Register automatically** when Claude offers an
+OAuth client option. Each user signs in and chooses their own workspace;
 do not configure a shared API-key header.
 
 Reference: [Claude custom connector documentation](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
@@ -53,7 +56,10 @@ Reference: [Claude custom connector documentation](https://support.claude.com/en
 ## Safety properties
 
 - The MCP never exposes Meta tokens, media signed URLs, contact PII, or database credentials.
-- Campaign creation persists an inactive draft and returns a PING CHAT approval URL.
+- Campaign creation accepts a recent Instagram post or Reel URL, a keyword for a standalone DM, or
+  an active Meta Story URL. Uploaded Instagram media is read through the connected account.
+- The tool persists an inactive draft and returns a PING CHAT review URL. Campaigns must be
+  reviewed and activated in PING CHAT.
 - Publishing and Speed Post tools are declared as write actions; the host should request user
   approval before calling them.
 - Trial Reels remain conditional on actual Meta/account eligibility.

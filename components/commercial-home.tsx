@@ -63,6 +63,7 @@ export default async function CommercialHome() {
             <a className="or-nav-anchor" href="#how">{t("How it works")}</a>
             <a className="or-nav-anchor" href="#features">{t("Features")}</a>
             <a className="or-nav-anchor" href="#plans">{t("Plans")}</a>
+            <Link className="or-nav-anchor" href="/docs/mcp">{t("AI integrations")}</Link>
             <a className="or-nav-anchor" href="#faq">{t("FAQ")}</a>
             <LanguageSwitcher />
             <Link className="or-nav-signin" href="/login">{t("Sign in")}</Link>
@@ -166,7 +167,7 @@ export default async function CommercialHome() {
       <footer className="or-footer">
         <div className="or-container">
           <p>{t("PING CHAT is operated by Pereira Negócios Digitais LTDA, CNPJ 40.526.791/0001-02.")} {t("Support")}: <a href="mailto:contato@pingchatbr.app">contato@pingchatbr.app</a></p>
-          <nav aria-label={t("Terms")}><Link href="/pricing">{t("Pricing plans")}</Link>{" · "}<Link href="/privacy">{t("Privacy")}</Link>{" · "}<Link href="/terms">{t("Terms")}</Link>{" · "}<Link href="/data-deletion">{t("Data deletion")}</Link></nav>
+          <nav aria-label={t("Terms")}><Link href="/pricing">{t("Pricing plans")}</Link>{" · "}<Link href="/docs/mcp">{t("AI integrations")}</Link>{" · "}<Link href="/privacy">{t("Privacy")}</Link>{" · "}<Link href="/terms">{t("Terms")}</Link>{" · "}<Link href="/data-deletion">{t("Data deletion")}</Link></nav>
           <p>{t("Based on OpenReply")} · <a href="https://github.com/diwenne/openreply">OpenReply</a> · <a href="https://diwenhuang.ca">Diwen Huang</a></p>
         </div>
       </footer>

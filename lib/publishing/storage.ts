@@ -169,21 +169,39 @@ async function commercialSignedUpload(storagePath: string) {
 async function commercialInspect(storagePath: string) {
   const { url, serviceKey, bucket } = commercialConfig();
   const path = `${url}/storage/v1/object/authenticated/${encodeURIComponent(bucket)}/${objectPath(storagePath)}`;
-  const head = await storageFetch(path, serviceKey, { method: "HEAD" });
-  if (head.status === 404) return null;
-  if (!head.ok) throw new Error("Storage object metadata unavailable");
-  const length = head.headers.get("content-length"), byteSize = length && /^\d+$/.test(length) ? Number(length) : NaN;
-  if (!Number.isSafeInteger(byteSize) || byteSize <= 0) throw new Error("Storage object metadata unavailable");
   const response = await storageFetch(path, serviceKey, { headers: { Range: "bytes=0-31" } });
-  if (!response.ok) { await response.body?.cancel().catch(() => {}); throw new Error("Storage object content unavailable"); }
-  const total = response.status === 206 ? response.headers.get("content-range")?.match(/^bytes 0-\d+\/(\d+)$/)?.[1] : response.headers.get("content-length");
-  if (Number(total) !== byteSize) { await response.body?.cancel().catch(() => {}); throw new Error("Storage object changed during inspection"); }
-  const reader = response.body?.getReader(); if (!reader) throw new Error("Storage object content unavailable");
-  const prefix = new Uint8Array(32); let used = 0;
-  try { while (used < 32) { const chunk = await reader.read(); if (chunk.done) break; const part = chunk.value.slice(0, 32 - used); prefix.set(part, used); used += part.length; } }
-  finally { await reader.cancel().catch(() => {}); }
-  return { byteSize, contentType: head.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? null, prefix: prefix.slice(0, used) };
+  try {
+    if (response.status === 404) return null;
+    const range = response.headers.get("content-range")?.match(/^bytes 0-(\d+)\/(\d+)$/);
+    const length = response.headers.get("content-length");
+    const byteSize = response.status === 206 && range ? Number(range[2])
+      : response.status === 200 && length && /^\d+$/.test(length) ? Number(length) : NaN;
+    const prefixSize = Math.min(32, byteSize);
+    if (!Number.isSafeInteger(byteSize) || byteSize <= 0 || (response.status === 206 && Number(range?.[1]) !== prefixSize - 1))
+      throw new Error("Storage object metadata unavailable");
+
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Storage object content unavailable");
+    const prefix = new Uint8Array(prefixSize);
+    let used = 0;
+    try {
+      while (used < prefix.length) {
+        const chunk = await reader.read();
+        if (chunk.done) throw new Error("Storage object content incomplete");
+        const part = chunk.value.subarray(0, prefix.length - used);
+        prefix.set(part, used);
+        used += part.length;
+      }
+    } finally {
+      // Next.js may retain a clone of this response. Its branch must not block confirmation.
+      void reader.cancel().catch(() => undefined);
+    }
+    return { byteSize, contentType: response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? null, prefix };
+  } finally {
+    if (!response.body?.locked) void response.body?.cancel().catch(() => undefined);
+  }
 }
+
 async function commercialDelete(storagePath: string) {
   const { url, serviceKey, bucket } = commercialConfig();
   const response = await storageFetch(`${url}/storage/v1/object/${encodeURIComponent(bucket)}`, serviceKey, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [storagePath] }) });

@@ -46,22 +46,36 @@ describe("commercial private storage transport", () => {
       fetcher.mockResolvedValueOnce(Response.json({ url: `${uploadPath}?token=${token(exp)}` })); await expect(createSignedUpload(path)).rejects.toThrow();
     }
   });
-  it("HEADs actual size and reads bounded multi-chunk magic bytes instead of trusting declared bytes", async () => {
-    fetcher.mockResolvedValueOnce(new Response(null, { headers: { "content-length": "500", "content-type": "image/jpeg" } }));
-    const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array([255])); controller.enqueue(new Uint8Array([216, 255, 224])); controller.close(); } });
-    fetcher.mockResolvedValueOnce(new Response(stream, { status: 206, headers: { "content-range": "bytes 0-3/500" } }));
-    const result = await inspectPrivateObject(path); expect(result).toMatchObject({ byteSize: 500, contentType: "image/jpeg", prefix: new Uint8Array([255, 216, 255, 224]) });
-    expect(fetcher.mock.calls[0][1].method).toBe("HEAD"); expect(fetcher.mock.calls[1][1].headers.Range).toBe("bytes=0-31");
-    for (const [url, init] of fetcher.mock.calls) { expect(url).toBe(`${origin}/storage/v1/object/authenticated/${bucket}/${path}`); expect(init.redirect).toBe("error"); }
+  it("reads authoritative size and bounded multi-chunk magic bytes in one request", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([255]));
+        controller.enqueue(new Uint8Array([216, 255, 224, ...new Uint8Array(28)]));
+        controller.close();
+      },
+    });
+    fetcher.mockResolvedValueOnce(new Response(stream, { status: 206, headers: {
+      "content-range": "bytes 0-31/500", "content-type": "image/jpeg",
+    } }));
+    const result = await inspectPrivateObject(path);
+    expect(result).toMatchObject({ byteSize: 500, contentType: "image/jpeg" });
+    expect(result?.prefix.slice(0, 4)).toEqual(new Uint8Array([255, 216, 255, 224]));
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+      `${origin}/storage/v1/object/authenticated/${bucket}/${path}`,
+      expect.objectContaining({ redirect: "error", headers: expect.objectContaining({ Range: "bytes=0-31" }) }),
+    );
   });
   it("accepts only definitive404 as absence and never converts forbidden/provider errors into absence", async () => {
     fetcher.mockResolvedValueOnce(new Response(null, { status: 404 })); expect(await inspectPrivateObject(path)).toBeNull();
     for (const status of [401, 403, 500]) { fetcher.mockResolvedValueOnce(new Response(null, { status })); await expect(inspectPrivateObject(path)).rejects.toThrow(); }
   });
-  it("rejects contradictory HEAD/range sizes without downloading the whole file", async () => {
-    fetcher.mockResolvedValueOnce(new Response(null, { headers: { "content-length": "500" } }));
-    fetcher.mockResolvedValueOnce(new Response(new Uint8Array([255, 216, 255]), { status: 206, headers: { "content-range": "bytes 0-2/800" } }));
-    await expect(inspectPrivateObject(path)).rejects.toThrow("changed");
+  it.each(["bytes 0-31/*", "bytes 0-31/20", "bytes 0-2/800", "bytes 2-33/800"])("rejects an invalid content range %s", async range => {
+    fetcher.mockResolvedValueOnce(new Response(new Uint8Array(32), { status: 206, headers: { "content-range": range } }));
+    await expect(inspectPrivateObject(path)).rejects.toThrow("metadata unavailable");
+  });
+  it("rejects a truncated response rather than confirming the upload", async () => {
+    fetcher.mockResolvedValueOnce(new Response(new Uint8Array(4), { status: 206, headers: { "content-range": "bytes 0-31/500" } }));
+    await expect(inspectPrivateObject(path)).rejects.toThrow("content incomplete");
   });
   it("never follows redirects or surfaces provider bodies on sign/delete failures", async () => {
     for (const run of [() => createSignedUpload(path), () => deletePrivateObject(path)]) {
