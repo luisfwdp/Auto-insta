@@ -1,0 +1,9 @@
+.expo/
+.env*
+!.env.example
+android/
+ios/
+dist/
+credentials.json
+
+node_modules/

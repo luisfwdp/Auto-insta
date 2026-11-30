@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     ".claude-flow/**",
     ".swarm/**",
     "graphify-out/**",
+    "mobile/**",
   ]),
 ]);
 

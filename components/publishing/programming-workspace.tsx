@@ -3,21 +3,13 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/provider";
+import { monthDays, publicationIsInMonth } from "@/lib/publishing/calendar";
 import styles from "./publishing.module.css";
 import { publishingRequest, usePublishingData } from "./use-publishing";
 import type { ScheduledPublication } from "./types";
 import MediaUploader from "./media-uploader";
 
-export function monthDays(date: Date) {
-  const first = new Date(date.getFullYear(), date.getMonth(), 1);
-  const count = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-  return [...Array(first.getDay()).fill(null), ...Array.from({ length: count }, (_, index) => index + 1)];
-}
-
-export function publicationIsInMonth(value: string, month: Date) {
-  const date = new Date(value);
-  return date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth();
-}
+export { monthDays, publicationIsInMonth } from "@/lib/publishing/calendar";
 
 function localDateTimeInput(value: string | null | undefined) {
   const date = value ? new Date(value) : new Date(Date.now() + 3_600_000);

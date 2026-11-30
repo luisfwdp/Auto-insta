@@ -1,0 +1,134 @@
+name: Mobile
+on:
+  push:
+    branches: [feat/f1-mobile-app]
+  pull_request:
+    paths:
+      - mobile/**
+      - app/api/mobile/**
+      - lib/**
+      - components/campaign-validation.ts
+      - components/publishing/types.ts
+      - scripts/test-mobile-http.mjs
+      - scripts/fixtures/capture-mobile-email.mjs
+      - app/api/workspace/**
+      - .github/workflows/mobile.yml
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Perfil Expo Build
+        required: true
+        type: choice
+        options: [development, preview, production]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: mobile
+      - run: npm run typecheck
+        working-directory: mobile
+      - run: ../node_modules/.bin/eslint .
+        working-directory: mobile
+      - run: npx --no-install expo install --check
+        working-directory: mobile
+      - run: npm run export
+        working-directory: mobile
+        env:
+          APP_VARIANT: production
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ping-chat-metro-ios-android
+          path: mobile/dist/
+  shared-api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pingchat_mobile_ci
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pingchat_mobile_ci
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pingchat_mobile_ci
+      REDIS_URL: redis://localhost:6379
+      NEXTAUTH_URL: http://localhost:3108
+      NEXTAUTH_SECRET: loopback-mobile-ci-secret-not-for-use-outside-ci
+      NEXT_TELEMETRY_DISABLED: "1"
+      PING_CHAT_MOBILE_ENABLED: "true"
+      PING_CHAT_PRIVACY_REQUEST_EMAIL: mobile-privacy@example.test
+      RESEND_API_KEY: re_fixture
+      EMAIL_FROM: Ping Chat Test <mobile-ci@example.test>
+      ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run db:migrate
+      - name: Test shared APIs from web and mobile sessions
+        run: |
+          export PING_CHAT_SMOKE_MAILBOX="$(mktemp)"
+          NODE_OPTIONS='--import=./scripts/fixtures/capture-mobile-email.mjs' \
+            ./node_modules/.bin/next dev --hostname 127.0.0.1 --port 3108 > /tmp/pingchat-mobile-next.log 2>&1 &
+          ping_next_pid=$!
+          trap 'kill "$ping_next_pid" 2>/dev/null || true; rm -f "$PING_CHAT_SMOKE_MAILBOX"' EXIT
+          curl --silent --fail --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:3108/privacy >/dev/null
+          node --test scripts/test-mobile-http.mjs
+  signed-build:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [verify, shared-api]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.profile }}
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+      EAS_PROJECT_OWNER: ${{ vars.EAS_PROJECT_OWNER }}
+      EXPO_PUBLIC_PING_CHAT_URL: ${{ vars.EXPO_PUBLIC_PING_CHAT_URL }}
+      APP_VARIANT: ${{ inputs.profile }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Verify build configuration
+        run: |
+          missing=0
+          for name in EXPO_TOKEN EAS_PROJECT_ID EAS_PROJECT_OWNER EXPO_PUBLIC_PING_CHAT_URL; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing GitHub environment configuration: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: Build iOS and Android
+        run: npx --yes eas-cli@27.11.0 build --platform all --profile "$APP_VARIANT" --non-interactive --wait
