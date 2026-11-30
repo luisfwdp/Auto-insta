@@ -3,9 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { InstagramAccountOption, MediaAsset, PublishingBatch, ScheduledPublication } from "./types";
 
+export class PublishingRequestError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
+
 async function readJson<T>(response: Response): Promise<T> {
-  const payload = await response.json().catch(() => null) as { success?: boolean; data?: T; error?: string } | null;
-  if (!response.ok || !payload?.success) throw new Error(payload?.error ?? "Request failed");
+  const payload = await response.json().catch(() => null) as { success?: boolean; data?: T; error?: string; code?: string } | null;
+  if (!response.ok || !payload?.success) throw new PublishingRequestError(payload?.error ?? "Request failed", payload?.code);
   return payload.data as T;
 }
 
