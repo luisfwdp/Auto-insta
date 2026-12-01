@@ -67,7 +67,9 @@ agente (Claude Code, Codex ou outro) e para pessoas. O produto e o plano estão 
   Ex.: `feat/f2-workspace-switcher`. A sequência planejada está em `docs/ROADMAP.md`.
 - Commits em Conventional Commits (`feat(worker): …`, `fix(i18n): …`).
 - Um PR = um item do roadmap, pequeno e independente (objetivo: < 400 linhas, sem contar
-  catálogos i18n e SQL gerado). Abrir como **rascunho** e marcar pronto só com CI verde.
+  catálogos i18n e SQL gerado). Abrir como **rascunho**; o CI não roda em rascunho. Marcar
+  pronto com os checks locais verdes: o CI roda nesse momento, e o merge só com CI verde.
+  Um push por bloco grande de trabalho, salvo urgência ([docs/ci.md](docs/ci.md)).
 - Preencher o template `.github/pull_request_template.md`; todo item não aplicável é marcado
   como "N/A" com motivo.
 - Não reescrever histórico de branch de outro agente (sem rebase/force-push nele); usar merge.
