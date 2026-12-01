@@ -30,7 +30,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pingchat_mobile_ci
       REDIS_URL: redis://127.0.0.1:6379
-      NEXTAUTH_URL: https://127.0.0.1:3108
+      NEXTAUTH_URL: https://localhost:3108
       NEXTAUTH_SECRET: ephemeral-loopback-android-only
       NEXT_TELEMETRY_DISABLED: "1"
       PING_CHAT_MOBILE_ENABLED: "true"
@@ -39,7 +39,7 @@ jobs:
       RESEND_API_KEY: re_fixture
       EMAIL_FROM: Ping Chat Test <mobile-ci@example.test>
       ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-      EXPO_PUBLIC_PING_CHAT_URL: https://127.0.0.1:3108
+      EXPO_PUBLIC_PING_CHAT_URL: https://localhost:3108
       APP_VARIANT: preview
     steps:
       - uses: actions/checkout@v7
@@ -57,7 +57,7 @@ jobs:
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
             -keyout "$RUNNER_TEMP/android-qa.key" -out "$RUNNER_TEMP/android-qa.pem" \
-            -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' \
+            -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' \
             -addext 'basicConstraints=critical,CA:TRUE'
           chmod 600 "$RUNNER_TEMP/android-qa.key"
           (cd mobile && npx --no-install expo prebuild --platform android --no-install)
@@ -67,7 +67,7 @@ jobs:
           cat > "$source_dir/res/xml/pingchat_qa_network.xml" <<'XML'
           <network-security-config>
             <domain-config cleartextTrafficPermitted="false">
-              <domain includeSubdomains="false">127.0.0.1</domain>
+              <domain includeSubdomains="false">localhost</domain>
               <trust-anchors><certificates src="@raw/pingchat_qa_ca"/></trust-anchors>
             </domain-config>
           </network-security-config>

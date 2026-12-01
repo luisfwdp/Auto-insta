@@ -7,13 +7,15 @@ import shlex
 import ssl
 import subprocess
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
 PACKAGE = "app.pingchatbr.mobile.preview"
 TESTER = os.environ["ALLOWED_EMAILS"]
 assert re.fullmatch(r"mobile-owner-[0-9a-f-]+@example\.test", TESTER), "Expected a supported synthetic recipient"
-ORIGIN = "https://127.0.0.1:3108"
+ORIGIN = os.environ["NEXTAUTH_URL"]
+assert ORIGIN == "https://localhost:3108", "Expected the isolated HTTPS server"
 
 def shell(*args):
     command = shlex.join(map(str, args))
@@ -89,8 +91,10 @@ def follow_callback(link):
         with browser.open(link, timeout=30) as response:
             body = response.read().decode()
             assert response.geturl().startswith(ORIGIN + "/api/mobile/auth/complete?")
-    except (OSError, urllib.error.URLError):
-        raise AssertionError("HTTPS login callback failed") from None
+    except urllib.error.HTTPError as error:
+        raise AssertionError(f"HTTPS login callback returned {error.code}") from None
+    except OSError as error:
+        raise AssertionError(f"HTTPS login callback failed with {type(error).__name__}") from None
     match = re.search(r'href="(pingchatmobile\.preview://auth\?code=[A-Za-z0-9_-]{43})"', body)
     assert match, "No expected preview deep link from the callback"
     return match[1]
