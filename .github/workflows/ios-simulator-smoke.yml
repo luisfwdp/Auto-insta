@@ -30,6 +30,22 @@ jobs:
           device="$(xcrun simctl list devices available -j | jq -r \
             '[.devices[] | .[] | select(.name | startswith("iPhone"))] | first | .udid // empty')"
           test -n "$device"
+          # A local simulator signature lets SecureStore use its default Keychain group.
+          simulator_app_id="SIMULATOR0.$bundle_id"
+          cat > "$work/simulator-entitlements.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>application-identifier</key><string>$simulator_app_id</string>
+          <key>keychain-access-groups</key><array><string>$simulator_app_id</string></array>
+          </dict></plist>
+          PLIST
+          if [[ -d "$app_path/Frameworks" ]]; then
+            find "$app_path/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) \
+              -exec codesign --force --sign - --timestamp=none {} \;
+          fi
+          codesign --force --sign - --timestamp=none \
+            --entitlements "$work/simulator-entitlements.plist" "$app_path"
+          codesign --verify --strict "$app_path"
           xcrun simctl bootstatus "$device" -b
           trap 'xcrun simctl shutdown "$device" || true' EXIT
           xcrun simctl install "$device" "$app_path"
@@ -45,7 +61,8 @@ jobs:
           let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
               .joined(separator: " ")
               .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pt_BR"))
-          exit(text.contains("receber link de acesso") && text.contains("seu e-mail") ? 0 : 1)
+          exit(text.contains("receber link de acesso") && text.contains("seu e-mail")
+              && !text.contains("restaurar a sessao") ? 0 : 1)
           SWIFT
           swiftc "$work/read-screen.swift" -o "$work/read-screen"
           for _ in $(seq 1 10); do
@@ -56,6 +73,9 @@ jobs:
             fi
             sleep 2
           done
+          xcrun simctl spawn "$device" log show --last 3m --style compact \
+            --predicate 'eventMessage CONTAINS "client has neither application-identifier" OR eventMessage CONTAINS "-34018"' \
+            | tail -30
           exit 1
       - uses: actions/upload-artifact@v7
         if: always()
