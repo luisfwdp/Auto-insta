@@ -34,7 +34,7 @@ jobs:
       NEXTAUTH_SECRET: ephemeral-loopback-android-only
       NEXT_TELEMETRY_DISABLED: "1"
       PING_CHAT_MOBILE_ENABLED: "true"
-      ALLOWED_EMAILS: mobile-owner-android-e2e@example.test
+      ALLOWED_EMAILS: mobile-owner-a0d-e2e@example.test
       ALLOWED_EMAILS_REQUIRED: "true"
       RESEND_API_KEY: re_fixture
       EMAIL_FROM: Ping Chat Test <mobile-ci@example.test>

@@ -11,7 +11,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 PACKAGE = "app.pingchatbr.mobile.preview"
-TESTER = "mobile-owner-android-e2e@example.test"
+TESTER = os.environ["ALLOWED_EMAILS"]
+assert re.fullmatch(r"mobile-owner-[0-9a-f-]+@example\.test", TESTER), "Expected a supported synthetic recipient"
 ORIGIN = "https://127.0.0.1:3108"
 
 def shell(*args):
