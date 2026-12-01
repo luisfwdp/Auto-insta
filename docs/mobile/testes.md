@@ -15,8 +15,21 @@ Executado em 30 de novembro de 2026 na cópia local de `luisfwdp/Auto-insta` a p
 | Mobile `npm audit --omit=dev` | Zero vulnerabilidades reportadas após fixar o minimatch usado pelo Expo Fingerprint em 11.0.1. [Aviso do GitHub](https://github.com/advisories/GHSA-g3hv-75wg-m249) |
 | Expo prebuild | Gerou iOS e Android, validou o identificador de produção e o esquema `pingchatmobile`. Projeto configurado para Android API 36, com permissões de câmera, microfone, armazenamento legado, sobreposição e vibração removidas no manifesto resultante. |
 | Exportação Metro | Bundles Hermes gerados para ambas as plataformas com `APP_VARIANT=production`. |
-| Executar em dispositivos / IPA / AAB | Pendente. A máquina não tem Xcode completo, Java nem SDK Android. Expo CLI retornou `Not logged in`. |
+| IPA / AAB assinados | Pendentes. Os artefatos de teste abaixo foram gerados sem assinatura de distribuição. |
 | Produção pública | Projeto Vercel `auto-insta` com deploys de produção em estado Ready. `/privacy` e `/data-deletion` responderam 200 e `/api/mobile/session` respondeu 404. |
+
+## Homologação Android
+
+- O [build de homologação](https://github.com/luisfwdp/Auto-insta/actions/runs/46535538992) gerou um APK instalável com pacote `app.pingchatbr.mobile.preview`, `targetSdkVersion` 36 e URL HTTPS do backend isolado. SHA-256 do APK `3562c7baaa9cdd83befb83f26e80f4ae94f060f34bb740457e72c4ac41bf49cd`.
+- O [teste em emulador Android 15](https://github.com/luisfwdp/Auto-insta/actions/runs/46540028915) instalou o mesmo arquivo, abriu a tela de login e solicitou um magic link para uma conta sintética. A API aceitou a solicitação e a caixa de teste registrou a mensagem. Nessa execução, a caixa foi observada no Mac e o aplicativo foi executado no GitHub Actions.
+- O [teste Android ponta a ponta](https://github.com/luisfwdp/Auto-insta/actions/runs/46543550688) compilou a variante `preview` em x86_64 com um backend HTTPS local ao runner, Postgres e Redis descartáveis, certificado local e captura de e-mail. O app iniciou a autenticação e, após fechar o processo, abriu pelo deep link emitido pelo Auth.js e carregou os dados do painel. A sessão persistiu após reiniciar. Depois do logout, outra reinicialização abriu a tela de login.
+- O teste HTTP via HTTPS confirmou o callback Auth.js, a emissão do deep link `pingchatmobile.preview`, a troca do código de uso único, a leitura do painel com a sessão mobile e a revogação da sessão. O ambiente usou Postgres e Redis descartáveis. A caixa capturou o e-mail localmente e o worker de produção ficou fora do teste.
+- O APK e a caixa de homologação configurados para o teste no telefone dependem do túnel temporário, disponível até 1º de dezembro de 2026 às 00h17 (Brasília). O teste em aparelho físico e a entrega pelo Resend em uma caixa real seguem pendentes.
+
+## Simulador iOS
+
+- O [build iOS para simulador](https://github.com/luisfwdp/Auto-insta/actions/runs/46531271343/artifacts/15433201780) compilou o app sem certificado de distribuição.
+- A [primeira execução no simulador](https://github.com/luisfwdp/Auto-insta/actions/runs/46540669265) exibiu um aviso de falha ao restaurar a sessão na primeira abertura. A [nova compilação](https://github.com/luisfwdp/Auto-insta/actions/runs/46544516577) usou a assinatura local padrão do Xcode e passou na verificação da tela inicial, incluindo a ausência do aviso. A [captura da tela](https://github.com/luisfwdp/Auto-insta/actions/runs/46544516577/artifacts/15439171951) foi salva como evidência. A troca do magic link e a retomada de sessão no iOS seguem pendentes.
 
 ## O que o teste HTTP confirmou
 
