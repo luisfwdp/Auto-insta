@@ -149,7 +149,8 @@ oficial e coberta por teste com fixture real anonimizada em `__tests__/`.
 
 - `main` sempre verde e implantável. Nenhum push direto em `main`.
 - **Um PR = uma entrega revisável** (idealmente < 400 linhas de diff, excluindo catálogo i18n
-  e migrações geradas). PRs abertos como **draft** até CI verde.
+  e migrações geradas). PRs abertos como **draft**; marcados prontos com checks locais
+  verdes, o que dispara o CI ([ci.md](ci.md)).
 - Nome de branch: `<tipo>/f<fase>-<slug>` — ex.: `feat/f2-workspace-switcher`,
   `fix/f4-priority-order`, `docs/f0-prd`, `chore/f0-ci-node22`.
 - Commits no padrão Conventional Commits (já usado no repo: `feat(i18n): …`, `fix(worker): …`).
