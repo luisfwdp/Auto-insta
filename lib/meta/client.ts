@@ -608,10 +608,17 @@ export async function getConversations(
 export async function* iterateConversations(
   accessToken: string,
   igUserId: string,
-  recovery?: { signal: AbortSignal; firstPageOnly?: boolean; includeMessageType?: boolean },
+  recovery?: {
+    signal: AbortSignal;
+    firstPageOnly?: boolean;
+    includeMessageType?: boolean;
+    includeButtonHistory?: boolean;
+  },
 ): AsyncGenerator<InstagramConversation> {
-  const messageFields = recovery?.includeMessageType ? "message,from,created_time,story,is_unsupported" : "message,from,created_time";
-  const fields = `participants,updated_time,messages.limit(1){${messageFields}}`;
+  const messageFields = "message,from,created_time";
+  const typedMessageFields = `${messageFields},story,is_unsupported`;
+  const previewFields = `participants,updated_time,messages.limit(1){${recovery?.includeMessageType ? typedMessageFields : messageFields}}`;
+  const historyFields = `participants,updated_time,messages.limit(5){${typedMessageFields}}`;
   type Page = {
     data?: InstagramConversation[];
     paging?: { next?: string; cursors?: { after?: string } };
@@ -647,6 +654,7 @@ export async function* iterateConversations(
     let limit = Math.min(pageSize, 50 - seenIds.size);
     let page: Page;
     let unavailable = false;
+    let fields = recovery?.includeButtonHistory ? historyFields : previewFields;
     while (true) {
       try {
         page = await readPage(limit, fields);
@@ -656,6 +664,10 @@ export async function* iterateConversations(
         const pageTimedOut = recoverySignal && !recoverySignal.aborted
           && error instanceof DOMException && error.name === "TimeoutError";
         if (!invalidExpansion && !pageTimedOut) throw error;
+        if (fields === historyFields && !recoverySignal?.aborted) {
+          fields = previewFields;
+          continue;
+        }
         if (limit > 1) {
           limit = Math.max(1, Math.floor(limit / 2));
           continue;

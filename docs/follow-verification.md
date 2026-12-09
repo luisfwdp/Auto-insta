@@ -103,8 +103,10 @@ roda separada da varredura de comentários:
   completa cobre até as 50 conversas recentes. O worker evita rodadas
   simultâneas e suspende essa leitura da conta por cinco minutos quando a
   Meta retorna um limite de taxa.
-- Só age quando a mensagem mais recente da conversa é da outra pessoa, tem até
-  24 horas e o texto é exatamente o título do botão (sem diferenciar maiúsculas).
+- Examina até cinco mensagens recentes para encontrar o toque, mesmo se a
+  pessoa escrever outra mensagem em seguida. Para no primeiro envio da conta
+  ou de outro remetente. O toque tem até 24 horas e o texto precisa corresponder
+  exatamente ao título do botão (sem diferenciar maiúsculas).
 - Só para quem tem uma DM registrada como `SENT`, anterior ao toque, na mesma
   conta e workspace. A campanha do envio mais recente decide de qual botão
   se trata.
@@ -124,9 +126,9 @@ roda separada da varredura de comentários:
 
 Limites: digitar o título do botão também pode ser interpretado como um toque.
 As mesmas regras de envio anterior, janela e confirmação de follow se aplicam.
-Só a mensagem mais recente de cada conversa é lida, então um toque
-seguido de outra mensagem da pessoa não é recuperado; a lista cobre as 50
-conversas mais recentes na varredura completa. O tempo de entrega depende
+Se a consulta ao histórico falhar por timeout ou erro de expansão, o worker
+tenta a prévia com uma mensagem. A lista cobre as 50 conversas mais recentes
+na varredura completa. O tempo de entrega depende
 da fila, da resposta da Meta e de qual varredura encontra o toque. O registro operacional
 (`Button taps recovered from conversations`) guarda só a contagem.
 

@@ -152,6 +152,21 @@ describe("small-page conversation scans for tap recovery", () => {
   };
   const pageTimeout = () => new DOMException("Graph preview timed out", "TimeoutError");
 
+  it("opts into five messages and retries the usual preview if the expansion fails", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(failure()).mockResolvedValueOnce(ok({ data: [{ id: "first" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const scanner = iterateConversations(token, "owner", {
+      signal: new AbortController().signal, includeButtonHistory: true,
+    });
+
+    await expect(scanner.next()).resolves.toEqual({ value: { id: "first" }, done: false });
+    await expect(scanner.next()).resolves.toEqual({ value: undefined, done: true });
+    expect(fetchMock.mock.calls.map(([input]) => new URL(String(input)).searchParams.get("fields"))).toEqual([
+      "participants,updated_time,messages.limit(5){message,from,created_time,story,is_unsupported}",
+      expanded,
+    ]);
+  });
+
   it("yields the latest conversation before fetching later pages and shrinks a timed-out page", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(ok(head))
       .mockRejectedValueOnce(pageTimeout()).mockResolvedValueOnce(ok({ data: [{ id: "next" }] }));
