@@ -36,7 +36,12 @@ async function handle(request: NextRequest) {
   };
   const handler = createPingChatMcpHandler(
     undefined,
-    createPrismaMcpCampaignService(auth.workspaceId),
+    createPrismaMcpCampaignService(
+      auth.workspaceId,
+      manager && auth.scopes.has("campaigns:activate")
+        ? { userId: auth.userId, grantId: auth.grantId }
+        : undefined,
+    ),
     createPrismaMcpPublishingService(auth.workspaceId),
     permissions
   );

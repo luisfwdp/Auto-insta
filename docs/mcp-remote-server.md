@@ -25,7 +25,8 @@ Available scopes:
 | Scope | Access |
 | --- | --- |
 | `accounts:read` | List Instagram accounts in the selected workspace |
-| `campaigns:read` | List campaign drafts and campaigns |
+| `campaigns:read` | List campaigns and read aggregate comment delivery |
+| `campaigns:activate` | Approve activation of a reviewed comment campaign (ADMIN/OWNER, also requires `drafts:write`) |
 | `drafts:write` | Create and preview inactive campaign drafts (ADMIN/OWNER) |
 | `publishing:read` | List private media, scheduled posts, history, and batches |
 | `publishing:write` | Create posts/batches and manage batches (ADMIN/OWNER) |
@@ -58,8 +59,9 @@ Reference: [Claude custom connector documentation](https://support.claude.com/en
 - The MCP never exposes Meta tokens, media signed URLs, contact PII, or database credentials.
 - Campaign creation accepts a recent Instagram post or Reel URL, a keyword for a standalone DM, or
   an active Meta Story URL. Uploaded Instagram media is read through the connected account.
-- The tool persists an inactive draft and returns a PING CHAT review URL. Campaigns must be
-  reviewed and activated in PING CHAT.
+- Drafts remain inactive. Authorized MCP clients can activate a campaign for comments on one
+  verified post after showing its preview and obtaining explicit approval of that revision.
+  Other campaigns can be reviewed and activated in the authenticated dashboard.
 - Publishing and Speed Post tools are declared as write actions; the host should request user
   approval before calling them.
 - Trial Reels remain conditional on actual Meta/account eligibility.
@@ -77,3 +79,23 @@ Reference: [Claude custom connector documentation](https://support.claude.com/en
 5. Create a campaign draft and verify it remains inactive.
 6. Create one future scheduled publication and one Speed Post batch with authorized media.
 7. Revoke the connector and confirm the following MCP call returns `401`.
+
+## Comment campaigns in the MCP client
+
+1. List the Instagram accounts and select the requested profile. Create an inactive draft with
+   `post_url`, `match_any_word: true` and no keywords when every comment should match. Use
+   `public_replies` for up to 10 variations. Set both opening DM fields for the first button and
+   the existing follow fields if users must follow before receiving the link.
+2. Preview the draft to review the account, post, DM, buttons and replies. For a connection with
+   `drafts:write` and `campaigns:activate`, call `activate_comment_campaign` with the revision
+   from the preview and `confirm: true` only after the user approves activation. An overlapping
+   active campaign, stale revision or revoked grant prevents the operation.
+3. Use `get_campaign_comment_delivery` with the campaign ID. Set `commented_before` to verify an
+   earlier cohort. The tool counts visible comments in the last 72 hours (up to 200) and distinguishes
+   initial DM delivery, final link recipients and public replies using the existing delivery records.
+   The existing worker handles eligible comments. An initial DM is not proof that the recipient
+   pressed a button, received the final link or read either message.
+
+Existing OAuth grants must reconnect with the new activation scope. In Codex, a connector defined
+with a loopback URL points to an installed local server. Use the remote endpoint with OAuth for
+the reviewed activation tool. Loopback mode does not advertise activation.

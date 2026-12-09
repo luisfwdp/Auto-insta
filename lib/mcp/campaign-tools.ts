@@ -8,6 +8,14 @@ import { getAllUserMedia } from "@/lib/instagram/read-content";
 import { getActiveInstagramStories } from "@/lib/meta/client";
 import { buildInitialCampaignLinks } from "@/lib/campaigns/links";
 import { prisma } from "@/lib/db/client";
+import {
+  activateCommentDraft,
+  CampaignExecutionError,
+  campaignRevision,
+  getCommentDelivery,
+  instagramMediaKey,
+  type CampaignActivationActor,
+} from "@/lib/mcp/campaign-execution";
 import { generateReportShareSlug } from "@/lib/reports/share";
 import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 
@@ -28,6 +36,10 @@ const draftInputSchema = z
     match_any_word: z.boolean().default(false).describe("Set only when explicitly requested for any comment or Story reply."),
     dm_message: z.string().trim().min(1).max(1000),
     public_reply: z.string().trim().max(1000).optional(),
+    public_replies: z.array(z.string().trim().min(1).max(1000)).min(1).max(10).optional()
+      .describe("Rotating public replies to eligible comments. Use this or public_reply."),
+    opening_dm_message: z.string().trim().min(1).max(1000).optional(),
+    opening_dm_button_label: z.string().trim().min(1).max(64).optional(),
     destination_url: httpUrl.optional(),
     link_button_label: z.string().trim().max(20).optional(),
     secondary_destination_url: httpUrl.optional(),
@@ -43,11 +55,22 @@ const draftInputSchema = z
   .refine((value) => {
     const specificPost = Boolean(value.post_url || value.post_id);
     if (value.trigger === "COMMENT") return !value.story_url && value.match_any_post !== specificPost;
-    if (specificPost || value.match_any_post || value.public_reply) return false;
+    if (specificPost || value.match_any_post || value.public_reply || value.public_replies) return false;
     return value.trigger === "STORY_REPLY" ? Boolean(value.story_url) : !value.story_url && !value.match_any_word;
   }, {
     message: "For comments choose one post/Reel or all posts. For Story replies supply a Story link. For standalone DMs use a keyword and no post or Story.",
     path: ["trigger"],
+  })
+  .refine((value) => !value.public_replies || value.public_reply === undefined, {
+    message: "Provide either public_reply or public_replies",
+    path: ["public_replies"],
+  })
+  .refine((value) => {
+    if (!value.opening_dm_message && !value.opening_dm_button_label) return true;
+    return value.trigger === "COMMENT" && Boolean(value.opening_dm_message && value.opening_dm_button_label);
+  }, {
+    message: "An opening DM needs both a message and a button label on a comment campaign",
+    path: ["opening_dm_message"],
   })
   .refine((value) => !value.secondary_destination_url || Boolean(value.destination_url), {
     message: "Provide a primary link before adding a second button",
@@ -64,18 +87,6 @@ const draftInputSchema = z
   );
 
 export type CampaignDraftInput = z.infer<typeof draftInputSchema>;
-
-function instagramMediaKey(value?: string) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.port ||
-        !["instagram.com", "www.instagram.com"].includes(url.hostname)) return null;
-    return /^\/(?:p|reels?|tv)\/([A-Za-z0-9_-]+)\/?$/.exec(url.pathname)?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
 
 function draftUrl(id: string) {
   return new URL(`/campaigns/${encodeURIComponent(id)}/edit`, process.env.NEXTAUTH_URL ?? "http://localhost:3000").href;
@@ -98,6 +109,8 @@ export type McpCampaignService = {
   createDraft(input: CampaignDraftInput): Promise<unknown>;
   previewDraft(id: string): Promise<unknown>;
   prepareActivation(id: string): Promise<unknown>;
+  activateDraft?(id: string, revision: string): Promise<unknown>;
+  getCommentDelivery?(id: string, commentedBefore?: Date): Promise<unknown>;
 };
 
 function configuredWorkspaceId(explicitWorkspaceId?: string) {
@@ -108,7 +121,7 @@ function configuredWorkspaceId(explicitWorkspaceId?: string) {
   return workspaceId;
 }
 
-export function createPrismaMcpCampaignService(workspace?: string): McpCampaignService {
+export function createPrismaMcpCampaignService(workspace?: string, actor?: CampaignActivationActor): McpCampaignService {
   const workspaceId = configuredWorkspaceId(workspace);
 
   async function findDraft(id: string) {
@@ -124,6 +137,10 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
   }
 
   return {
+    ...(actor ? {
+      activateDraft: (id, revision) => activateCommentDraft(workspaceId, id, revision, actor),
+    } : {}),
+    getCommentDelivery: (id, commentedBefore) => getCommentDelivery(workspaceId, id, commentedBefore),
     listAccounts() {
       return prisma.instagramAccount.findMany({
         where: { workspaceId },
@@ -188,7 +205,7 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
         postUrl = `${url.origin}${url.pathname}`;
       }
 
-      const publicReplies = input.public_reply ? [input.public_reply] : [];
+      const publicReplies = input.public_replies ?? (input.public_reply ? [input.public_reply] : []);
       const links = buildInitialCampaignLinks({
         workspaceId,
         primaryUrl: input.destination_url,
@@ -207,8 +224,11 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
           matchAnyWord: input.match_any_word,
           dmTriggerEnabled: input.trigger !== "COMMENT",
           directMessageSince: input.trigger === "DIRECT_MESSAGE" ? new Date() : null,
-          keywords: [...new Set(input.keywords.map((value) => value.toLocaleUpperCase("pt-BR")))],
+          keywords: input.match_any_word ? [] : [...new Set(input.keywords.map((value) => value.toLocaleUpperCase("pt-BR")))],
           dmMessage: input.dm_message,
+          openingDmEnabled: Boolean(input.opening_dm_message),
+          openingDmMessage: input.opening_dm_message ?? null,
+          openingDmButtonLabel: input.opening_dm_button_label ?? null,
           linkButtonLabel: input.link_button_label || null,
           requireFollow: input.require_follow,
           followPromptMessage: input.require_follow ? input.follow_prompt : null,
@@ -229,6 +249,7 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
       const draft = await findDraft(id);
       return {
         id: draft.id,
+        ...(actor ? { revision: campaignRevision(draft) } : {}),
         status: "DRAFT",
         name: draft.name,
         objective: draft.goal,
@@ -243,15 +264,22 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
         },
         delivery: {
           dmMessage: draft.dmMessage,
+          openingDmMessage: draft.openingDmMessage,
+          openingDmButtonLabel: draft.openingDmButtonLabel,
           publicReplies: draft.publicReplyMessages,
           requireFollow: draft.requireFollow,
           followPrompt: draft.followPromptMessage,
+          followButtonLabel: draft.followPromptButtonLabel,
         },
         links: draft.trackedLinks.map((link, index) => ({
           label: index === 0 ? draft.linkButtonLabel || "Open link" : link.label,
           destinationUrl: link.destinationUrl,
         })),
-        impact: { activatesForFutureEvents: true, sendsImmediately: false },
+        impact: {
+          activatesForFutureEvents: true,
+          eligibleCommentsMayBeProcessedByWorker: Boolean(instagramMediaKey(draft.postUrl) && draft.postId),
+          sendsImmediately: false,
+        },
       };
     },
     async prepareActivation(id) {
@@ -260,7 +288,9 @@ export function createPrismaMcpCampaignService(workspace?: string): McpCampaignS
         draftId: draft.id,
         status: "AWAITING_HUMAN_APPROVAL",
         approvalUrl: draftUrl(draft.id),
-        instructions: "Review the preview, then activate the campaign in PING CHAT. MCP cannot bypass human approval.",
+        instructions: actor
+          ? "Review the draft, then explicitly approve activation in this MCP client or in PING CHAT."
+          : "Review the preview, then activate the campaign in PING CHAT.",
         sendsImmediately: false,
       };
     },
@@ -280,7 +310,7 @@ async function safeResult(operation: () => Promise<unknown>) {
   } catch (error) {
     const message =
       error instanceof Error &&
-      SUPPORTED_PUBLIC_ERRORS.includes(error.message)
+      (SUPPORTED_PUBLIC_ERRORS.includes(error.message) || error instanceof CampaignExecutionError)
         ? error.message
         : "PING CHAT could not complete this operation";
     return {
@@ -304,6 +334,7 @@ export function registerCampaignTools(
         triggers: triggerSchema.options,
         draftPersistence: true,
         humanApprovalRequired: true,
+        mcpActivation: permissions.draftsWrite && Boolean(service.activateDraft),
         immediateDmSending: false,
         maxKeywords: 10,
       })
@@ -321,7 +352,7 @@ export function registerCampaignTools(
   if (permissions.draftsWrite) server.registerTool(
     "create_campaign_draft",
     {
-      description: "Create a campaign draft in PING CHAT. List Instagram accounts to choose the requested profile. For comments on a specific Reel or post, supply its Instagram URL as post_url. For standalone DMs use DIRECT_MESSAGE and a keyword. For Story replies use STORY_REPLY and the active Story URL. Return the reviewUrl to the user. Drafts never send messages before activation in PING CHAT.",
+      description: "Create an inactive campaign draft. Use post_url for a specific Instagram post or Reel and match_any_word for any comment. Supply public_replies to rotate public replies. For standalone DMs use DIRECT_MESSAGE and a keyword. For Story replies use STORY_REPLY and the active Story URL.",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       inputSchema: draftInputSchema,
     },
@@ -344,5 +375,26 @@ export function registerCampaignTools(
       inputSchema: z.object({ draft_id: z.string().min(1) }),
     },
     async ({ draft_id }) => safeResult(() => service.prepareActivation(draft_id))
+  );
+  const activateDraft = service.activateDraft;
+  if (permissions.draftsWrite && activateDraft) server.registerTool(
+    "activate_comment_campaign",
+    {
+      description: "Activate exactly one reviewed campaign for comments on a specific post. Show the preview and obtain explicit user approval for that version before calling. The worker may process eligible existing comments.",
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      inputSchema: z.object({ draft_id: z.string().min(1), revision: z.hash("sha256"), confirm: z.literal(true) }),
+    },
+    async ({ draft_id, revision }) => safeResult(() => activateDraft(draft_id, revision)),
+  );
+  const getDelivery = service.getCommentDelivery;
+  if (permissions.campaignsRead && getDelivery) server.registerTool(
+    "get_campaign_comment_delivery",
+    {
+      description: "Verify aggregate opening DM, final link and public reply delivery for recent visible comments on this campaign's post. To verify an earlier cohort, supply commented_before as an ISO date-time.",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: z.object({ campaign_id: z.string().min(1), commented_before: z.iso.datetime({ offset: true }).optional() }),
+    },
+    async ({ campaign_id, commented_before }) =>
+      safeResult(() => getDelivery(campaign_id, commented_before ? new Date(commented_before) : undefined)),
   );
 }
