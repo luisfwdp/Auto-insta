@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { isInstanceOperator } from "@/lib/env";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
 import { emailSettings, sendEmailBatch, textToHtml } from "@/lib/email/send";
+import { unsubscribeFooter, unsubscribeHeaders, unsubscribeUrl } from "@/lib/email/unsubscribe";
 
 // Instance-wide announcement to every account holder. Only instance operators
 // (OPERATOR_EMAILS) may use it; workspace owners and admins may not.
@@ -25,7 +26,8 @@ async function authorizeOperator() {
   return { context };
 }
 
-const recipientsWhere = { email: { not: null }, emailVerified: { not: null } };
+// Announcements are optional: people who unsubscribed are never included.
+const recipientsWhere = { email: { not: null }, emailVerified: { not: null }, announcementOptOut: { is: null } };
 
 /** Preview: how many people a broadcast would reach and whether email is set up. */
 export async function GET() {
@@ -62,10 +64,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "A broadcast was sent less than 10 minutes ago" }, { status: 429 });
   }
 
-  const users = await prisma.user.findMany({ where: recipientsWhere, select: { email: true } });
+  const users = await prisma.user.findMany({ where: recipientsWhere, select: { id: true, email: true } });
   const html = textToHtml(parsed.data.message);
   const result = await sendEmailBatch(
-    users.flatMap((user) => (user.email ? [{ to: user.email, subject: parsed.data.subject, text: parsed.data.message, html }] : []))
+    users.flatMap((user) => {
+      if (!user.email) return [];
+      const url = unsubscribeUrl(user.id);
+      const footer = unsubscribeFooter(url);
+      return [{
+        to: user.email,
+        subject: parsed.data.subject,
+        text: `${parsed.data.message}\n\n${footer.text}`,
+        html: `${html}${footer.html}`,
+        headers: unsubscribeHeaders(url),
+      }];
+    })
   );
   // Audit trail without recipient addresses or the message body.
   await prisma.operationalEvent.create({
