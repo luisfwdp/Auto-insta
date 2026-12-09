@@ -102,6 +102,37 @@ describe("button tap recovery from conversations", () => {
     expect(mocks.redisEval).toHaveBeenCalledWith(expect.any(String), 1, "button_tap_seen:ig_account:mid_1", claim, 172800);
   });
 
+  const historyAfterTap = (extra: Array<ReturnType<typeof conversation>["messages"]["data"][number]> = []) => {
+    const tap = conversation();
+    const latest = conversation({ id: "later_mid", message: "cadê o link?", created_time: "2026-11-25T02:59:00Z" });
+    return { ...latest, messages: { data: [...latest.messages.data, ...extra, ...tap.messages.data] } };
+  };
+
+  it("recovers an earlier tap after another inbound message using the original time and ID", async () => {
+    mocks.getConversations.mockResolvedValue([historyAfterTap()]);
+
+    expect(await reconcileButtonTaps(now)).toEqual({ accounts: 1, recovered: 1, errors: 0 });
+    expect(mocks.getConversations).toHaveBeenCalledWith("token", account.instagramId,
+      expect.objectContaining({ includeButtonHistory: true }));
+    expect(mocks.dmLogFindFirst.mock.calls[1][0].where).toMatchObject({
+      workspaceId: "ws_1", instagramAccountId: "acct_1", commenterId: "user_1",
+      dmSentAt: { lte: new Date("2026-11-25T02:58:00Z") },
+    });
+    expect(mocks.queueAdd).toHaveBeenCalledExactlyOnceWith("process-postback", expect.objectContaining({
+      payload: "followcheck:auto_1", mid: "mid_1", tapTimeSeconds: Date.parse("2026-11-25T02:58:00Z") / 1000,
+    }), { jobId: "postback_ig_account_user_1_mid_1" });
+    expect(mocks.redisSet).toHaveBeenCalledWith("button_tap_seen:ig_account:mid_1", expect.any(String), "EX", 60, "NX");
+  });
+
+  it.each(["ig_account", "other_user"])("stops before a message from %s", async (sender) => {
+    mocks.getConversations.mockResolvedValue([historyAfterTap(conversation({
+      id: "intervening_mid", message: "resposta", from: { id: sender }, created_time: "2026-11-25T02:58:30Z",
+    }).messages.data)]);
+
+    expect((await reconcileButtonTaps(now)).recovered).toBe(0);
+    expect(mocks.queueAdd).not.toHaveBeenCalled();
+  });
+
   const story = {
     ...automation({ requireFollow: false, dmTriggerEnabled: true, matchAnyWord: true, keywords: [] }),
     postId: "4000000000000000001", postUrl: "https://www.instagram.com/stories/exemplo/4000000000000000001/",
