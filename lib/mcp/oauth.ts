@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db/client";
 export const MCP_SCOPES = [
   "accounts:read",
   "campaigns:read",
+  "campaigns:activate",
   "drafts:write",
   "publishing:read",
   "publishing:write",
@@ -125,7 +126,8 @@ export async function issueAuthorizationCode(input: {
   ]);
   if (!membership) throw new Error("workspace_not_authorized");
   if (!client) throw new Error("invalid_client");
-  if ((input.scopes.includes("drafts:write") || input.scopes.includes("publishing:write")) && membership.role === "MEMBER") {
+  if (membership.role === "MEMBER" &&
+      input.scopes.some((scope) => scope === "drafts:write" || scope === "publishing:write" || scope === "campaigns:activate")) {
     throw new Error("insufficient_role");
   }
   const redirects = Array.isArray(client.redirectUris) ? client.redirectUris : [];

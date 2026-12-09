@@ -27,6 +27,7 @@ describe("MCP OAuth security primitives", () => {
       "accounts:read",
       "campaigns:read",
     ]);
+    expect(parseScopes("campaigns:activate drafts:write")).toEqual(["campaigns:activate", "drafts:write"]);
     expect(() => parseScopes("admin:all")).toThrow("invalid_scope");
   });
 
@@ -72,6 +73,7 @@ describe("MCP scope-filtered tool catalog", () => {
     const campaignService: McpCampaignService = {
       listAccounts: async () => [], listCampaigns: async () => [], createDraft: async () => ({}),
       previewDraft: async () => ({}), prepareActivation: async () => ({}),
+      activateDraft: async () => ({}),
     };
     const publishingService: McpPublishingService = {
       listMedia: async () => [], listPublications: async () => [], listBatches: async () => [],
@@ -93,6 +95,7 @@ describe("MCP scope-filtered tool catalog", () => {
       expect(names).toContain("list_campaigns");
       expect(names).toContain("list_scheduled_publications");
       expect(names).not.toContain("create_campaign_draft");
+      expect(names).not.toContain("activate_comment_campaign");
       expect(names).not.toContain("create_scheduled_publication");
       expect(names).not.toContain("manage_speed_post_batch");
     } finally {
