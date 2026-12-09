@@ -492,7 +492,7 @@
   "Webhook ready": "Webhook pronto",
   "Wed": "Qua",
   "When someone comments on": "Quando alguém comentar em",
-  "Work email": "E-mail de trabalho",
+  "Work email": "E-mail",
   "Worker health": "Saúde do worker",
   "Workspace": "Espaço de trabalho",
   "Workspace invitation": "Convite para o espaço de trabalho",
@@ -981,5 +981,6 @@
   "Open in Chrome extension": "Abrir na extensão do Chrome",
   "Set up the Chrome extension": "Configurar a extensão do Chrome",
   "Copy the ID for Ping Chat Mass Download from chrome://extensions.": "Copie o ID do Ping Chat Mass Download em chrome://extensions.",
-  "Chrome extension ID": "ID da extensão do Chrome"
+  "Chrome extension ID": "ID da extensão do Chrome",
+  "By continuing, you accept our Terms and Privacy Policy.": "Ao continuar, você aceita os nossos Termos e a Política de Privacidade."
 }
