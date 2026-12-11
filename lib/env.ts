@@ -110,19 +110,32 @@ export async function isPublicDemoHost(): Promise<boolean> {
  * missing ALLOWED_EMAILS then lets nobody in, so a deployment whose list was
  * forgotten or wiped is locked instead of open to anyone.
  */
-export function isEmailAllowedToSignIn(
-  email: string | null | undefined
-): boolean {
-  const allowed = (process.env.ALLOWED_EMAILS ?? "")
+function allowedSignInEmails(): string[] {
+  return (process.env.ALLOWED_EMAILS ?? "")
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
+}
+
+export function requiresSignInAllowlist(): boolean {
+  return process.env.ALLOWED_EMAILS_REQUIRED?.trim().toLowerCase() === "true";
+}
+
+export function isEmailAllowedToSignIn(email: string | null | undefined): boolean {
+  const allowed = allowedSignInEmails();
 
   if (allowed.length === 0) {
-    return process.env.ALLOWED_EMAILS_REQUIRED?.trim().toLowerCase() !== "true";
+    return !requiresSignInAllowlist();
   }
   if (!email) return false;
   return allowed.includes(email.toLowerCase());
+}
+
+export function hasEligibleSignInAudience(): boolean {
+  const allowed = allowedSignInEmails();
+  if (allowed.length === 0) return !requiresSignInAllowlist();
+  const email = z.email().max(254);
+  return allowed.some((address) => email.safeParse(address).success);
 }
 
 /**

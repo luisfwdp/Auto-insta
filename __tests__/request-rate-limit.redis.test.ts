@@ -1,14 +1,16 @@
 import { randomUUID, createHmac } from "node:crypto";
 import Redis from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { consumeRequestLimit, type RequestLimitPolicy } from "../lib/api/request-rate-limit";
+import { consumeRequestLimit, REQUEST_LIMITS, type RequestLimitPolicy } from "../lib/api/request-rate-limit";
 const url = process.env.TEST_REDIS_URL;
 const secret = `disposable-rate-test-${randomUUID()}`;
 let redis: Redis;
 const keys = new Set<string>();
-function subject(policy: RequestLimitPolicy) {
+function subject(...policies: RequestLimitPolicy[]) {
   const value = randomUUID();
-  keys.add(`security:v1:${policy}:${createHmac("sha256", secret).update(`${process.env.VERCEL_ENV ?? "self-hosted"}\0${policy}\0${value}`).digest("hex")}`);
+  for (const policy of policies) {
+    keys.add(`security:v1:${policy}:${createHmac("sha256", secret).update(`${process.env.VERCEL_ENV ?? "self-hosted"}\0${policy}\0${value}`).digest("hex")}`);
+  }
   return value;
 }
 describe.skipIf(!url)("atomic budgets on disposable Redis", () => {
@@ -31,10 +33,16 @@ describe.skipIf(!url)("atomic budgets on disposable Redis", () => {
     expect(await redis.ttl(key)).toBeGreaterThan(0); expect(await redis.ttl(key)).toBeLessThanOrEqual(900);
   });
   it("gives cancellation its own quota after checkout is exhausted", async () => {
-    const id = subject("checkout");
+    const id = subject("checkout", "cancellation");
     await Promise.all(Array.from({ length: 11 }, () => consumeRequestLimit("checkout", id, redis)));
-    keys.add(`security:v1:cancellation:${createHmac("sha256", secret).update(`${process.env.VERCEL_ENV ?? "self-hosted"}\0cancellation\0${id}`).digest("hex")}`);
     expect((await consumeRequestLimit("cancellation", id, redis)).allowed).toBe(true);
     expect((await consumeRequestLimit("checkout", id, redis)).allowed).toBe(false);
+  });
+  it("keeps login available after readiness checks exhaust their quota", async () => {
+    const id = subject("authReadiness", "authRequest");
+    const decisions = await Promise.all(Array.from({ length: REQUEST_LIMITS.authReadiness.limit + 1 },
+      () => consumeRequestLimit("authReadiness", id, redis)));
+    expect(decisions.filter(result => !result.allowed)).toHaveLength(1);
+    expect((await consumeRequestLimit("authRequest", id, redis)).allowed).toBe(true);
   });
 });

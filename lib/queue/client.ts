@@ -6,15 +6,18 @@
 
 import { Queue } from "bullmq";
 import Redis, { type RedisOptions } from "ioredis";
+import { isIP } from "node:net";
 
 let connection: Redis | null = null;
 
 export function redisOptionsFromUrl(rawUrl: string): RedisOptions {
   const parsed = new URL(rawUrl);
-  if (parsed.protocol !== "redis:" && parsed.protocol !== "rediss:") {
-    throw new Error("REDIS_URL must use redis:// or rediss://");
+  const secure = parsed.protocol === "rediss:" || parsed.protocol === "valkeys:";
+  if (!secure && parsed.protocol !== "redis:") {
+    throw new Error("REDIS_URL must use redis://, rediss:// or valkeys://");
   }
 
+  const host = parsed.hostname.replace(/^\[(.+)\]$/, "$1");
   const database = parsed.pathname.replace(/^\//, "");
   const databaseNumber = database ? Number(database) : undefined;
   if (databaseNumber !== undefined && (!Number.isInteger(databaseNumber) || databaseNumber < 0)) {
@@ -22,13 +25,13 @@ export function redisOptionsFromUrl(rawUrl: string): RedisOptions {
   }
   const family = parsed.searchParams.get("family");
   return {
-    host: parsed.hostname,
+    host,
     port: parsed.port ? Number(parsed.port) : 6379,
     ...(parsed.username ? { username: decodeURIComponent(parsed.username) } : {}),
     ...(parsed.password ? { password: decodeURIComponent(parsed.password) } : {}),
     ...(databaseNumber !== undefined ? { db: databaseNumber } : {}),
     ...(family === "4" || family === "6" ? { family: Number(family) } : {}),
-    ...(parsed.protocol === "rediss:" ? { tls: {} } : {}),
+    ...(secure ? { tls: isIP(host) ? {} : { servername: host } } : {}),
     maxRetriesPerRequest: null, // Required by BullMQ
   };
 }

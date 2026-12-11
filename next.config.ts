@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { mobileConfirmationPolicy, mobileConfirmationReferrerPolicy } from "./app/api/mobile/auth/confirm/page-security.mjs";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
@@ -31,6 +32,13 @@ const nextConfig: NextConfig = {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload",
           },
+        ],
+      },
+      {
+        source: "/api/mobile/auth/confirm",
+        headers: [
+          { key: "Content-Security-Policy", value: mobileConfirmationPolicy },
+          { key: "Referrer-Policy", value: mobileConfirmationReferrerPolicy },
         ],
       },
     ];
