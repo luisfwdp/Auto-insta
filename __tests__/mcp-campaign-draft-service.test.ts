@@ -73,6 +73,30 @@ describe("creating a campaign by chatting with PING CHAT MCP", () => {
     }));
   });
 
+  it("stores a specific post campaign for every comment with the opening and follow buttons and seven public replies", async () => {
+    const replies = Array.from({ length: 7 }, (_, index) => `Confira o direct ${index + 1}!`);
+    await service.createDraft({
+      ...draft,
+      post_url: "https://www.instagram.com/p/reel_1/?igsh=share",
+      keywords: [],
+      match_any_word: true,
+      opening_dm_message: "Quer entrar no grupo?",
+      opening_dm_button_label: "Me envia o link",
+      require_follow: true,
+      follow_prompt: "Siga o perfil para continuar.",
+      follow_button_label: "Já estou seguindo",
+      public_replies: replies,
+    });
+    expect(createCampaign).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      postId: "media_1", postUrl: "https://www.instagram.com/reel/reel_1/",
+      matchAnyPost: false, matchAnyWord: true, keywords: [],
+      openingDmEnabled: true, openingDmMessage: "Quer entrar no grupo?", openingDmButtonLabel: "Me envia o link",
+      requireFollow: true, followPromptButtonLabel: "Já estou seguindo",
+      publicReplyEnabled: true, publicReplyMessages: replies, publicReplyMessage: replies[0],
+      isActive: false,
+    }) }));
+  });
+
   it("stores the public Story ID, two buttons in order and matching any text", async () => {
     await service.createDraft({
       ...draft, trigger: "STORY_REPLY", story_url: "https://www.instagram.com/stories/profile/123456/?igsh=x",

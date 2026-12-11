@@ -92,6 +92,23 @@ describe("PING CHAT MCP campaign tools", () => {
     });
   });
 
+  it("accepts a permalink and any comment without requiring a media ID or keyword", async () => {
+    const response = await client.callTool({
+      name: "create_campaign_draft",
+      arguments: {
+        name: "Grupo", objective: "SALES", instagram_account_id: "acct_1",
+        post_url: "https://www.instagram.com/p/reel_1/",
+        match_any_word: true, dm_message: "Aqui vai o grupo.",
+        public_replies: ["Veja o direct!", "Confira a DM!"],
+      },
+    });
+    expect(response.isError).toBeFalsy();
+    expect(service.createDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      keywords: [], match_any_word: true, match_any_post: false,
+      public_replies: ["Veja o direct!", "Confira a DM!"],
+    }));
+  });
+
   it("redacts unexpected database errors", async () => {
     vi.mocked(service.listCampaigns).mockRejectedValueOnce(
       new Error("postgresql://user:secret@database.internal/private")
@@ -108,5 +125,29 @@ describe("PING CHAT MCP campaign tools", () => {
     ]);
     expect(JSON.stringify(response)).not.toContain("database.internal");
     expect(JSON.stringify(response)).not.toContain("secret");
+  });
+
+  it("requires explicit confirmation before calling the privileged activation operation", async () => {
+    const activateDraft = vi.fn(async () => ({ status: "ACTIVE" }));
+    const server = createLocalMcpServer({ campaignService: { ...service, activateDraft } });
+    const address = await server.listen();
+    const authorized = new Client({ name: "activation-test", version: "1.0.0" });
+    try {
+      await authorized.connect(new StreamableHTTPClientTransport(new URL(address.mcpUrl)));
+      const args = { draft_id: "draft_1", revision: "a".repeat(64) };
+      const rejected = await authorized.callTool({
+        name: "activate_comment_campaign", arguments: { ...args, confirm: false },
+      });
+      expect(rejected.isError).toBe(true);
+      expect(activateDraft).not.toHaveBeenCalled();
+      const accepted = await authorized.callTool({
+        name: "activate_comment_campaign", arguments: { ...args, confirm: true },
+      });
+      expect(accepted.structuredContent).toMatchObject({ result: { status: "ACTIVE" } });
+      expect(activateDraft).toHaveBeenCalledWith(args.draft_id, args.revision);
+    } finally {
+      await authorized.close();
+      await server.close();
+    }
   });
 });

@@ -7,7 +7,7 @@ import { BILLING_PLANS, BILLING_PLAN_IDS } from "./catalog";
 import { BillingError, getBillingProviderScope, saoPauloDate } from "./config";
 import { isBillingEnabled } from "./trial";
 import { isBillingSalesEnabled } from "./sales";
-import { createPingAffiliateCheckout } from "./batida-affiliate";
+import { createPingAffiliateCheckout, registerBatidaPurchase } from "./batida-affiliate";
 import { createBillingGateway } from "./gateway";
 import { reconcileBillingResource } from "./reconcile";
 import { evaluateLifetimeAccess } from "./lifetime";
@@ -26,7 +26,7 @@ function checkoutDTO(row: BillingCheckout) {
 }
 
 /** Durable intent BEFORE the only provider POST; no network inside a DB lock. */
-export async function requestCheckout(workspaceId: string, value: CheckoutRequest, provider?: ReturnType<typeof createAsaasClient>, affiliateCode?: string) {
+export async function requestCheckout(workspaceId: string, value: CheckoutRequest, provider?: ReturnType<typeof createAsaasClient>, affiliateCode?: string, verifiedEmail?: string) {
   if (!isBillingEnabled()) throw new BillingError("BILLING_DISABLED", 404);
   if (!isBillingSalesEnabled()) throw new BillingError("BILLING_SALES_DISABLED", 503);
   const parsed = checkoutRequest.safeParse(value);
@@ -34,6 +34,8 @@ export async function requestCheckout(workspaceId: string, value: CheckoutReques
   const input = parsed.data, plan = BILLING_PLANS[input.planId], scope = getBillingProviderScope();
   if (input.expectedAmountCents !== plan.amountCents) throw new BillingError("OFFER_CHANGED");
   const gateway = provider ?? createBillingGateway();
+  const nativeAffiliate = !provider && process.env.BATIDA_UNIVERSAL_AFFILIATE_ENABLED === "true" &&
+    process.env.PULSO_CHECKOUT_ENABLED === "true";
   const origin = getAsaasCheckoutOrigin();
   if (process.env.PULSO_CHECKOUT_ENABLED === "true" && !origin.startsWith("https://")) throw new BillingError("BILLING_CONFIGURATION", 503);
   // Validate encryption configuration before any financial mutation could happen.
@@ -83,7 +85,13 @@ export async function requestCheckout(workspaceId: string, value: CheckoutReques
   const row = reservation.row;
   let result: Awaited<ReturnType<typeof gateway.createHostedCheckout>> | undefined;
   try {
-    result = affiliateCode
+    if (nativeAffiliate) {
+      await registerBatidaPurchase({
+        code: affiliateCode, verifiedEmail, orderId: row.id, offer: row.planId,
+        expectedPriceCents: row.amountCents, dueOn: row.firstChargeDate, mode: scope.environment,
+      }).catch(() => { throw new AsaasError("REJECTED"); });
+    }
+    result = affiliateCode && !nativeAffiliate
       ? await createPingAffiliateCheckout({
         code: affiliateCode, orderId: row.id, offer: row.planId, cents: row.amountCents,
         date: row.firstChargeDate, mode: scope.environment,

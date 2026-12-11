@@ -1,14 +1,14 @@
 /**
  * Recovers missing webhooks for button taps, keyword DMs and text replies to configured Stories.
  *
- * A tap on a follow-prompt or opening-DM button is also visible as the newest
- * inbound message of the conversation, whose text is the button's title. When
+ * A tap on a follow-prompt or opening-DM button can appear as an inbound
+ * message whose text is the button's title. When
  * Meta does not deliver the postback webhook, this pass reads the conversation
  * list the Inbox already uses and enqueues the same job as the webhook path.
  *
  * It only acts for people this account prompted in the last 24 hours (the
- * messaging window), only when the newest message is theirs and matches the
- * button title exactly, and at most once per message. It never sends anything
+ * messaging window), only for an exact button title in the latest run of
+ * messages from that person, and at most once per message. It never sends anything
  * itself: the worker's existing postback path keeps every follow, quota and
  * idempotency check.
  *
@@ -173,27 +173,29 @@ export async function reconcileButtonTaps(
           signal,
           firstPageOnly: recentOnly,
           ...(checkKeywordMessages || storyCampaigns.length ? { includeMessageType: true } : {}),
+          ...(labels.size ? { includeButtonHistory: true } : {}),
         },
       );
       for await (const conversation of conversations) {
-        const message = conversation.messages?.data?.[0];
+        const messages = conversation.messages?.data ?? [];
+        let message = messages[0];
         const userId = message?.from?.id;
         if (!message?.id || !userId || userId === account.instagramId) continue;
-        const sentAt = message.created_time ? new Date(message.created_time) : null;
-        if (!sentAt || Number.isNaN(sentAt.getTime()) || sentAt < since || sentAt > now) continue;
-        const candidates = message.story ? undefined : labels.get(normalize(message.message));
+        const latestSentAt = message.created_time ? new Date(message.created_time) : null;
+        if (!latestSentAt || Number.isNaN(latestSentAt.getTime()) || latestSentAt < since || latestSentAt > now) continue;
+        let candidates = message.story || message.is_unsupported ? undefined : labels.get(normalize(message.message));
         const messageText = message.message;
         const isKeywordMessage = checkKeywordMessages && messageText?.trim()
           && !message.story && !message.is_unsupported
-          && now.getTime() - sentAt.getTime() <= INBOUND_MESSAGE_LOOKBACK_MS
-          && directCampaigns.some((campaign) => campaign.directMessageSince && sentAt >= campaign.directMessageSince
+          && now.getTime() - latestSentAt.getTime() <= INBOUND_MESSAGE_LOOKBACK_MS
+          && directCampaigns.some((campaign) => campaign.directMessageSince && latestSentAt >= campaign.directMessageSince
             && matchKeywords(messageText, campaign.keywords, campaign.wholeWordMatch).matched);
         let storyId: string | undefined;
         const providerStoryId = storyReplyIdFromConversation(message.story);
         if (providerStoryId && messageText?.trim() && !message.is_unsupported
-            && now.getTime() - sentAt.getTime() <= INBOUND_MESSAGE_LOOKBACK_MS) {
+            && now.getTime() - latestSentAt.getTime() <= INBOUND_MESSAGE_LOOKBACK_MS) {
           const eligibleStories = storyCampaigns.filter((campaign) =>
-            sentAt >= campaign.updatedAt
+            latestSentAt >= campaign.updatedAt
             && (campaign.matchAnyWord || matchKeywords(messageText, campaign.keywords, campaign.wholeWordMatch).matched)
           );
           if (!eligibleStories.length) continue;
@@ -213,7 +215,23 @@ export async function reconcileButtonTaps(
             if (matchesCampaign(publicStoryId)) storyId = publicStoryId;
           }
         }
-        if (!candidates?.length && !isKeywordMessage && !storyId) continue;
+        let sentAt = latestSentAt;
+        if (!candidates && !isKeywordMessage && !storyId && labels.size) {
+          for (const earlier of messages.slice(1)) {
+            // Stop at an account reply or a different/unknown sender.
+            if (earlier.from?.id !== userId) break;
+            const earlierAt = earlier.created_time ? new Date(earlier.created_time) : null;
+            if (!earlierAt || Number.isNaN(earlierAt.getTime()) || earlierAt < since || earlierAt > sentAt) break;
+            if (!earlier.id || earlier.story || earlier.is_unsupported) continue;
+            const matches = labels.get(normalize(earlier.message));
+            if (!matches) continue;
+            message = earlier;
+            sentAt = earlierAt;
+            candidates = matches;
+            break;
+          }
+        }
+        if (!candidates && !isKeywordMessage && !storyId) continue;
 
         // The campaign that most recently contacted this person before the
         // tap decides which button it was. No prior contact, no action.

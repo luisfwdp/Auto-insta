@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { checkoutRequest, requestCheckout, readCheckout } from "@/lib/billing/checkout";
 import { BATIDA_REFERRAL_COOKIE, referralCode } from "@/lib/billing/batida-affiliate";
+import { prisma } from "@/lib/db/client";
 import { BillingError } from "@/lib/billing/config";
 import { billingFailure, billingJson, billingResourceId, readBillingJson, requireBillingOwner } from "@/lib/billing/http";
 
@@ -18,7 +19,15 @@ export async function POST(request: NextRequest) {
     const referral = process.env.BATIDA_AFFILIATE_CHECKOUT_SECRET
       ? referralCode.safeParse(request.cookies.get(BATIDA_REFERRAL_COOKIE)?.value).data
       : undefined;
-    const data = referral
+    const native = process.env.BATIDA_UNIVERSAL_AFFILIATE_ENABLED === "true" &&
+      process.env.PULSO_CHECKOUT_ENABLED === "true";
+    const owner = native ? await prisma.user.findUnique({
+      where: { id: context.userId }, select: { email: true, emailVerified: true },
+    }) : null;
+    const data = native
+      ? await requestCheckout(context.workspaceId, parsed.data, undefined, referral,
+          owner?.emailVerified ? owner.email ?? undefined : undefined)
+      : referral
       ? await requestCheckout(context.workspaceId, parsed.data, undefined, referral)
       : await requestCheckout(context.workspaceId, parsed.data);
     return billingJson(checkoutResponse(data), data.status === "CREATING" || data.status === "UNKNOWN" ? 202 : 200);
