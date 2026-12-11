@@ -63,6 +63,9 @@ export default async function PricingPage() {
           <Link className={styles.cta} href={enabled ? "/login?mode=signup" : "/login"}>{enabled ? t("Get started free") : t("Sign in")}</Link>
         </section>
       </main>
+      <footer className={styles.footer}>
+        <a href="https://catalogo.pulsofinance.app/">{t("Pulso Finance")}</a>
+      </footer>
     </div>
   </I18nProvider>;
 }
