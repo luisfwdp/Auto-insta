@@ -8,6 +8,7 @@ import { getRateLimitRedis } from "./rate-limit-store";
 export const REQUEST_LIMITS = {
   api: { limit: 600, seconds: 60 },
   authRequest: { limit: 30, seconds: 900 },
+  authReadiness: { limit: 30, seconds: 900 },
   authVerify: { limit: 30, seconds: 900 },
   checkout: { limit: 10, seconds: 900 },
   cancellation: { limit: 10, seconds: 900 },
