@@ -9,7 +9,7 @@ const database = new URL(process.env.TEST_DATABASE_URL ?? "postgresql://localhos
 const mailbox = process.env.PING_CHAT_SMOKE_MAILBOX;
 const hash = (value, encoding = "hex") => createHash("sha256").update(value).digest(encoding);
 
-if (!["http:", "https:"].includes(origin.protocol) || origin.hostname !== "127.0.0.1" ||
+if (!["http:", "https:"].includes(origin.protocol) || !["127.0.0.1", "localhost"].includes(origin.hostname) ||
   !["127.0.0.1", "localhost"].includes(database.hostname) || !mailbox) {
   throw new Error("The mobile smoke test requires a loopback Next.js server, throwaway local Postgres, and a local mail capture file.");
 }
@@ -98,6 +98,7 @@ test("Auth.js to mobile handoff and bidirectional shared API parity", async () =
     assert.equal(verified.status, 302);
     assert.equal(await verificationTokens(), 0);
     const location = new URL(verified.headers.get("location"));
+    assert.equal(location.origin, callback.origin);
     assert.equal(location.pathname + location.search, callback.pathname + callback.search);
     const cookie = verified.headers.getSetCookie().find(line => /^(?:__Secure-)?authjs\.session-token=/.test(line))?.split(";")[0];
     assert.ok(cookie, "Auth.js issued a real browser session");
