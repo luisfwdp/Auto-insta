@@ -6,12 +6,13 @@ import { requestLimitResponse } from "@/lib/api/request-rate-limit";
 import { requestIp } from "@/lib/api/request-ip";
 import { readBillingJson } from "@/lib/billing/http";
 import { getBaseUrl, isEmailAllowedToSignIn } from "@/lib/env";
-import { MOBILE_CODE, MOBILE_NO_STORE, mobileEnabled } from "@/lib/mobile/session";
+import { MOBILE_LOGIN_VARIANTS } from "@/lib/mobile/login-contract";
+import { beginMobileLogin, MOBILE_CODE, MOBILE_NO_STORE, mobileEnabled } from "@/lib/mobile/session";
 
 const login = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
   challenge: z.string().regex(MOBILE_CODE),
-  variant: z.enum(["development", "preview", "production"]),
+  variant: z.enum(MOBILE_LOGIN_VARIANTS),
 }).strict();
 
 export async function POST(request: NextRequest) {
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
     const callback = new URL("/api/mobile/auth/complete", getBaseUrl());
     callback.searchParams.set("challenge", challenge);
     callback.searchParams.set("variant", variant);
+    callback.searchParams.set("attempt", await beginMobileLogin(email, challenge, variant));
     await signIn(EMAIL_PROVIDER_ID, { email, redirect: false, redirectTo: callback.toString() });
   } catch {
     // Keep account eligibility and email delivery details private.

@@ -7,13 +7,18 @@ import Resend from "next-auth/providers/resend";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/db/client";
 import { ensureWorkspaceForUser, getPrimaryWorkspace } from "@/lib/workspace";
-import { isEmailAllowedToSignIn } from "@/lib/env";
+import { getBaseUrl, isEmailAllowedToSignIn } from "@/lib/env";
+import { mobileEmailConfirmationUrl } from "@/lib/mobile/email-confirmation";
 import { sendWelcomeEmail } from "@/lib/email/welcome";
 
 type AdapterPrismaClient = Parameters<typeof PrismaAdapter>[0];
 
 const emailFrom = process.env.EMAIL_FROM ?? "PING CHAT <login@example.com>";
 export const EMAIL_PROVIDER_ID = "resend";
+const emailProvider = Resend({
+  apiKey: process.env.RESEND_API_KEY ?? "missing-resend-api-key",
+  from: emailFrom,
+});
 
 const adapter = PrismaAdapter(prisma as unknown as AdapterPrismaClient);
 const getWebSession = adapter.getSessionAndUser;
@@ -27,10 +32,13 @@ export const authConfig = {
     deleteSession: (token) => token.startsWith(MOBILE_TOKEN_PREFIX) ? Promise.resolve(null) : deleteWebSession!(token),
   },
   providers: [
-    Resend({
-      apiKey: process.env.RESEND_API_KEY ?? "missing-resend-api-key",
-      from: emailFrom,
-    }),
+    {
+      ...emailProvider,
+      sendVerificationRequest: (params) => emailProvider.sendVerificationRequest({
+        ...params,
+        url: mobileEmailConfirmationUrl(params.url, getBaseUrl()),
+      }),
+    },
   ],
   callbacks: {
     // Runs before the magic link is sent, so a blocked address never receives
