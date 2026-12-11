@@ -10,9 +10,21 @@ describe("redisOptionsFromUrl", () => {
       password: "p@ss",
       db: 2,
       family: 6,
-      tls: {},
+      tls: { servername: "example.upstash.io" },
       maxRetriesPerRequest: null,
     });
+  });
+
+  it("uses the same TLS settings with the Valkey provider scheme", () => {
+    const uri = "://default:p%40ss@example.aivencloud.com:6380/1";
+    expect(redisOptionsFromUrl(`valkeys${uri}`)).toEqual(redisOptionsFromUrl(`rediss${uri}`));
+  });
+
+  it("uses TLS for IP addresses and leaves SNI unset", () => {
+    expect(redisOptionsFromUrl("rediss://127.0.0.1")).toMatchObject({ host: "127.0.0.1", tls: {} });
+    const ipv6 = redisOptionsFromUrl("valkeys://[::1]:6380/1");
+    expect(ipv6).toMatchObject({ host: "::1", port: 6380, db: 1 });
+    expect(ipv6.tls).toEqual({});
   });
 
   it("uses safe defaults and rejects unrelated protocols", () => {
@@ -22,7 +34,7 @@ describe("redisOptionsFromUrl", () => {
       maxRetriesPerRequest: null,
     });
     expect(() => redisOptionsFromUrl("https://example.com")).toThrow(
-      "REDIS_URL must use redis:// or rediss://"
+      "REDIS_URL must use redis://, rediss:// or valkeys://"
     );
   });
 });
