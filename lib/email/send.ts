@@ -7,7 +7,7 @@
 const RESEND_API = "https://api.resend.com";
 export const RESEND_BATCH_LIMIT = 100;
 
-export type EmailMessage = { to: string; subject: string; text: string; html: string };
+export type EmailMessage = { to: string; subject: string; text: string; html: string; headers?: Record<string, string> };
 export type SendResult = { ok: true; ids: string[] } | { ok: false; error: string };
 
 export function emailSettings(env: NodeJS.ProcessEnv = process.env) {
@@ -61,6 +61,7 @@ function payload(message: EmailMessage, from: string, replyTo: string | null) {
     text: message.text,
     html: message.html,
     ...(replyTo ? { reply_to: replyTo } : {}),
+    ...(message.headers ? { headers: message.headers } : {}),
   };
 }
 

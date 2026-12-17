@@ -29,9 +29,11 @@ beforeEach(() => {
   vi.stubEnv("RESEND_API_KEY", "anonymous-key");
   vi.stubEnv("EMAIL_FROM", "CRIA PING <contato@example.test>");
   vi.stubEnv("EMAIL_REPLY_TO", "contato@example.test");
+  vi.stubEnv("NEXTAUTH_SECRET", "anonymous-secret");
+  vi.stubEnv("NEXTAUTH_URL", "https://app.test");
   mocks.context.mockResolvedValue({ userId: "user_op", workspaceId: "ws_1", role: "OWNER" });
   mocks.userFindUnique.mockResolvedValue({ email: "op@example.test" });
-  mocks.userFindMany.mockResolvedValue([{ email: "a@example.test" }, { email: "b@example.test" }]);
+  mocks.userFindMany.mockResolvedValue([{ id: "user_a", email: "a@example.test" }, { id: "user_b", email: "b@example.test" }]);
   mocks.userCount.mockResolvedValue(2);
   mocks.eventFindFirst.mockResolvedValue(null);
   mocks.eventCreate.mockResolvedValue({});
@@ -54,7 +56,7 @@ describe("operator broadcast email", () => {
   it("previews the audience without sending", async () => {
     const body = await (await GET()).json();
     expect(body.data).toMatchObject({ recipients: 2, configured: true, lastSentAt: null });
-    expect(mocks.userCount.mock.calls[0][0].where).toEqual({ email: { not: null }, emailVerified: { not: null } });
+    expect(mocks.userCount.mock.calls[0][0].where).toEqual({ email: { not: null }, emailVerified: { not: null }, announcementOptOut: { is: null } });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

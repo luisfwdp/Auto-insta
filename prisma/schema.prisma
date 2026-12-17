@@ -26,8 +26,18 @@ model User {
   sentInvitations   WorkspaceInvitation[] @relation("WorkspaceInvitationsSent")
   mcpGrants         McpGrant[]
   trialRedemption   TrialRedemption?
+  announcementOptOut AnnouncementOptOut?
   activeWorkspace Workspace? @relation("ActiveWorkspace", fields: [activeWorkspaceId], references: [id], onDelete: SetNull)
   @@index([activeWorkspaceId])
+}
+
+// A row means the user unsubscribed from operator announcements. Kept outside
+// User on purpose: the auth adapter reads every User column, so a new column
+// there would break login whenever code is deployed before its migration.
+model AnnouncementOptOut {
+  userId    String   @id
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Account {
