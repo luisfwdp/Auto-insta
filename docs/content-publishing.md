@@ -28,6 +28,16 @@ Antes do merge do contrato, desative temporariamente **Auto-assign Custom Produc
 
 As publicações e lotes já existentes recebem uma lista vazia. Em rollback, preserve as colunas e pause publicações com convites antes de voltar para um worker que não os envia.
 
+### Capa do Reel
+
+Na tela **Programação**, envie o vídeo e a capa JPEG pela biblioteca privada.
+Selecione o vídeo e escolha o JPEG em **Capa do Reel**. O campo é opcional.
+A API HTTP e o MCP recebem o vídeo na primeira posição de `assetIds` e a capa,
+quando selecionada, na segunda. O worker envia a URL temporária em `cover_url`
+na [criação do container pela API da Meta](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media).
+Implante o worker antes de liberar a opção no painel. Ao voltar para um worker
+anterior, pause os Reels agendados com capa até restaurar o suporte.
+
 ## Fluxo operacional
 
 - **Programação:** cria rascunhos, agenda ou publica imediatamente imagens,

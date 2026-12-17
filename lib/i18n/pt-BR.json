@@ -1,4 +1,9 @@
 {
+  "Reel cover": "Capa do Reel",
+  "Use the default cover": "Usar a capa padrão",
+  "Upload a JPEG to choose it as the Reel cover.": "Envie um JPEG para escolhê-lo como capa do Reel.",
+  "Reel collaborators": "Colaboradores do Reel",
+  "Enter up to {count} usernames separated by commas.": "Informe até {count} nomes de usuário separados por vírgulas.",
   "When you want replies to DMs or a Story": "Para responder DMs ou um Story",
   "Ask for a keyword in direct messages or paste the link to your active Instagram Story and say what should trigger the reply.": "Peça um gatilho por palavra-chave na DM ou cole o link do seu Story ativo e diga o que deve disparar a resposta.",
   "Connect ChatGPT and Claude to PING CHAT": "Conecte o ChatGPT e o Claude ao Ping Chat",

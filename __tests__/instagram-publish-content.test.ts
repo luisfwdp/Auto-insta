@@ -60,18 +60,23 @@ describe("official Instagram content publishing client", () => {
     expect(body.get("media_type")).toBe("REELS");
     expect(body.get("trial_params")).toBe('{"graduation_strategy":"MANUAL"}');
     expect(body.get("caption")).toBe("Legenda");
+    expect(body.has("cover_url")).toBe(false);
   });
 
-  it("invites three collaborators when creating a standard Reel container", async () => {
+  it("sends a custom JPEG cover and preserves collaborator order in a standard Reel container", async () => {
     const collaborators = ["artist.one", "artist_two", "artist3"];
     vi.mocked(fetch).mockResolvedValueOnce(response({ id: "container-1" }));
     await expect(createPublishContainer("ig-123", "fixture-token", {
-      kind: "REEL", url: "https://signed.example/reel.mp4", collaborators,
+      kind: "REEL",
+      url: "https://signed.example/reel.mp4",
+      coverUrl: "https://signed.example/cover.jpg?signature=fixture",
+      collaborators,
     }, "Legenda")).resolves.toBe("container-1");
     const [url, init] = vi.mocked(fetch).mock.calls[0];
     expect(url).toBe("https://graph.facebook.com/v25.0/ig-123/media");
     const payload = new URLSearchParams(String(init?.body));
     expect(payload.get("collaborators")).toBe(JSON.stringify(collaborators));
+    expect(payload.get("cover_url")).toBe("https://signed.example/cover.jpg?signature=fixture");
     expect(payload.has("trial_params")).toBe(false);
   });
 

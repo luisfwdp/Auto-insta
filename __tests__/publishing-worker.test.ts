@@ -112,6 +112,28 @@ beforeEach(() => {
 });
 
 describe("publishing worker idempotency", () => {
+  it("signs the second Reel asset as the cover without replacing the video", async () => {
+    mocks.findFirst.mockResolvedValue({
+      ...publication,
+      metaContainerId: null,
+      assets: [...publication.assets, { asset: { mediaType: "IMAGE", storagePath: "workspace/cover.jpg" } }],
+    });
+    mocks.createSignedDownload.mockImplementation(async (path: string) => `https://signed.example/${path}`);
+    mocks.createPublishContainer.mockResolvedValue("container_1");
+    mocks.waitForContainer.mockResolvedValue({ id: "container_1", status_code: "FINISHED" });
+    mocks.publishContainer.mockResolvedValue("media_1");
+
+    await processor()({ data: { publicationId: publication.id, workspaceId: publication.workspaceId } });
+
+    expect(mocks.createPublishContainer).toHaveBeenCalledWith(
+      "instagram_1", "access-token", expect.objectContaining({
+        kind: "REEL",
+        url: "https://signed.example/workspace/video.mp4",
+        coverUrl: "https://signed.example/workspace/cover.jpg",
+      }), "Legenda",
+    );
+  });
+
   it("does not publish when cancellation wins the processing claim", async () => {
     mocks.findFirst.mockResolvedValue({ ...publication, status: "QUEUED" });
     mocks.updateMany.mockResolvedValueOnce({ count: 0 });

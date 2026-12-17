@@ -34,5 +34,6 @@ export interface InstagramAccountOption {
   id: string;
   username: string;
   instagramId: string;
+  canInviteReelCollaborators?: boolean;
   name?: string | null;
 }

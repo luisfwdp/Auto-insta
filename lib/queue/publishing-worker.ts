@@ -64,7 +64,10 @@ async function mediaFor(publication: {
   }
   if (publication.type === "REEL") {
     if (assets[0]?.kind !== "VIDEO") throw new Error("Reels require a video asset");
+    const cover = assets[1];
+    if (cover && cover.kind !== "IMAGE") throw new Error("Reel covers require a JPEG image");
     return { kind: "REEL", url: assets[0].url, trial: publication.reelMode === "TRIAL",
+      ...(cover ? { coverUrl: cover.url } : {}),
       ...(publication.collaborators?.length ? { collaborators: publication.collaborators } : {}),
     };
   }
