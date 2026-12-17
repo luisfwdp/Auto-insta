@@ -55,6 +55,25 @@ describe("failed publications with an existing Instagram container", () => {
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
+  it("preserves a Reel cover on reschedule when media rows return in a different order", async () => {
+    mocks.findFirst.mockResolvedValue({
+      ...publication,
+      assets: [{ assetId: "cover", position: 1 }, ...publication.assets],
+    });
+    mocks.assets.mockResolvedValue([{ id: "cover", mediaType: "IMAGE" }, { id: "asset", mediaType: "VIDEO" }]);
+    const response = await PATCH(request({ action: "reschedule", scheduledFor: "2030-01-02T10:00:00Z" }));
+    expect(response.status).toBe(200);
+  });
+
+  it("rejects a second video as a Reel cover before writing the publication", async () => {
+    mocks.findFirst.mockResolvedValue({ ...publication, metaContainerId: null });
+    mocks.assets.mockResolvedValue([{ id: "asset", mediaType: "VIDEO" }, { id: "cover", mediaType: "VIDEO" }]);
+    const response = await PATCH(request({ assetIds: ["asset", "cover"] }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe("A Reel cover must be a JPEG image");
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
   it("permits a schedule-only retry without clearing the ambiguous external state", async () => {
     mocks.findFirst.mockResolvedValue({ ...publication, reelMode: "TRIAL" });
     const response = await PATCH(request({ action: "reschedule", scheduledFor: "2030-01-02T10:00:00Z", timezone: "UTC" }));

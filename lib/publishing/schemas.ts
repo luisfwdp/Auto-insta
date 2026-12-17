@@ -54,8 +54,11 @@ function validatePublicationShape(value: Partial<z.infer<typeof publicationField
   if (value.type === "CAROUSEL" && value.assetIds && value.assetIds.length < 2) {
     ctx.addIssue({ code: "custom", path: ["assetIds"], message: "A carousel needs at least two media items" });
   }
-  if (value.type && value.type !== "CAROUSEL" && value.assetIds && value.assetIds.length !== 1) {
-    ctx.addIssue({ code: "custom", path: ["assetIds"], message: "This publication type accepts one media item" });
+  if (value.type === "IMAGE_POST" && value.assetIds && value.assetIds.length !== 1) {
+    ctx.addIssue({ code: "custom", path: ["assetIds"], message: "An image post accepts one media item" });
+  }
+  if (value.type === "REEL" && value.assetIds && value.assetIds.length > 2) {
+    ctx.addIssue({ code: "custom", path: ["assetIds"], message: "A Reel accepts one video and an optional JPEG cover" });
   }
   if (value.type && value.type !== "REEL" && value.reelMode === "TRIAL") {
     ctx.addIssue({ code: "custom", path: ["reelMode"], message: "Trial mode is only available for Reels" });
@@ -66,6 +69,21 @@ function validatePublicationShape(value: Partial<z.infer<typeof publicationField
 }
 
 export const publicationInputSchema = publicationFields.superRefine(validatePublicationShape);
+
+export function publicationMediaError(
+  type: z.infer<typeof publicationFields>["type"],
+  assetIds: readonly string[],
+  assets: readonly { id: string; mediaType: "IMAGE" | "VIDEO" }[],
+) {
+  const mediaTypes = new Map(assets.map(asset => [asset.id, asset.mediaType]));
+  const [first, second] = assetIds;
+  if (type === "IMAGE_POST" && mediaTypes.get(first) !== "IMAGE")
+    return "An image post requires a JPEG image";
+  if (type === "REEL" && mediaTypes.get(first) !== "VIDEO")
+    return "A Reel requires a video";
+  if (type === "REEL" && second && mediaTypes.get(second) !== "IMAGE")
+    return "A Reel cover must be a JPEG image";
+}
 
 export const updatePublicationSchema = publicationFields.partial().extend({
   // PATCH must preserve omitted values; creation defaults are not edits.

@@ -12,6 +12,7 @@ import {
   batchActionSchema,
   createBatchSchema,
   publicationInputSchema,
+  publicationMediaError,
   type CreateBatchInput,
 } from "@/lib/publishing/schemas";
 import { generateBatchSchedule, orderBatchItems } from "@/lib/publishing/schedule";
@@ -112,12 +113,8 @@ export function createPrismaMcpPublishingService(workspace?: string): McpPublish
     async createPublication(input) {
       await assertCommercialAccess(workspaceId);
       const assets = await assertRelations(input.instagramAccountId, input.assetIds, input.collaborators);
-      if (input.type === "REEL" && assets[0]?.mediaType !== "VIDEO") {
-        throw new Error("A Reel requires a video");
-      }
-      if (input.type === "IMAGE_POST" && assets[0]?.mediaType !== "IMAGE") {
-        throw new Error("An image post requires a JPEG image");
-      }
+      const mediaError = publicationMediaError(input.type, input.assetIds, assets);
+      if (mediaError) throw new Error(mediaError);
       const scheduledFor = input.publishNow
         ? new Date()
         : input.scheduledFor

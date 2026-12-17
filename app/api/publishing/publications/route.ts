@@ -2,7 +2,7 @@ import { reelCollaborationAccountError } from "@/lib/publishing/reel-collaborato
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
-import { publicationInputSchema, updatePublicationSchema } from "@/lib/publishing/schemas";
+import { publicationInputSchema, publicationMediaError, updatePublicationSchema } from "@/lib/publishing/schemas";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
 import { assertCommercialAccess } from "@/lib/billing/commercial-access";
 import { BillingError } from "@/lib/billing/config";
@@ -74,8 +74,8 @@ export async function POST(request: NextRequest) {
   const collaborationError = reelCollaborationAccountError(relations.account, parsed.data.collaborators);
   if (collaborationError) return NextResponse.json({ success: false, error: collaborationError }, { status: 400 });
   if (relations.assets.length !== parsed.data.assetIds.length) return NextResponse.json({ success: false, error: "One or more media items are unavailable" }, { status: 400 });
-  if (parsed.data.type === "REEL" && relations.assets[0]?.mediaType !== "VIDEO") return NextResponse.json({ success: false, error: "A Reel requires a video" }, { status: 400 });
-  if (parsed.data.type === "IMAGE_POST" && relations.assets[0]?.mediaType !== "IMAGE") return NextResponse.json({ success: false, error: "An image post requires a JPEG image" }, { status: 400 });
+  const mediaError = publicationMediaError(parsed.data.type, parsed.data.assetIds, relations.assets);
+  if (mediaError) return NextResponse.json({ success: false, error: mediaError }, { status: 400 });
 
   const denied = await commercialGate(workspaceId);
   if (denied) return denied;
@@ -161,8 +161,8 @@ export async function PATCH(request: NextRequest) {
   if (!relations.account || !relations.valid) return NextResponse.json({ success: false, error: "Instagram account or media is unavailable" }, { status: 400 });
   const collaborationError = changesContent ? reelCollaborationAccountError(relations.account, effective.data.collaborators) : undefined;
   if (collaborationError) return NextResponse.json({ success: false, error: collaborationError }, { status: 400 });
-  if (effective.data.type === "REEL" && relations.assets[0]?.mediaType !== "VIDEO") return NextResponse.json({ success: false, error: "A Reel requires a video" }, { status: 400 });
-  if (effective.data.type === "IMAGE_POST" && relations.assets[0]?.mediaType !== "IMAGE") return NextResponse.json({ success: false, error: "An image post requires a JPEG image" }, { status: 400 });
+  const mediaError = publicationMediaError(effective.data.type, assetIds, relations.assets);
+  if (mediaError) return NextResponse.json({ success: false, error: mediaError }, { status: 400 });
   const scheduledFor = parsed.data.action === "publish" ? new Date() : parsed.data.scheduledFor === undefined ? existing.scheduledFor : parsed.data.scheduledFor ? new Date(parsed.data.scheduledFor) : null;
   if ((parsed.data.action === "schedule" || parsed.data.action === "reschedule") && !scheduledFor) return NextResponse.json({ success: false, error: "A scheduled date is required" }, { status: 400 });
 

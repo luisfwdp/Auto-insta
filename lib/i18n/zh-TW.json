@@ -1,4 +1,9 @@
 {
+  "Reel cover": "Reel 封面",
+  "Use the default cover": "使用預設封面",
+  "Upload a JPEG to choose it as the Reel cover.": "上傳 JPEG 圖片，即可將它選為 Reel 封面。",
+  "Reel collaborators": "Reel 協作者",
+  "Enter up to {count} usernames separated by commas.": "最多輸入 {count} 個使用者名稱，並以逗號分隔。",
   "When you want replies to DMs or a Story": "回覆私訊或限時動態",
   "Ask for a keyword in direct messages or paste the link to your active Instagram Story and say what should trigger the reply.": "指定私訊關鍵字，或貼上目前有效的 Instagram 限時動態連結並說明何時觸發回覆。",
   "Connect ChatGPT and Claude to PING CHAT": "將 ChatGPT 和 Claude 連接到 PING CHAT",
