@@ -10,12 +10,30 @@ name: Build & Publish (Docker Hub)
 #   * push na branch main  -> publica :latest e :sha-xxxx
 #   * push de tag vX.Y.Z   -> publica :vX.Y.Z e :latest
 #   * disparo manual (workflow_dispatch)
+#
+# Mudanças só de Markdown, imagens de docs, founder/ e graphify-out/ não
+# reconstroem a imagem. O filtro de caminhos não vale para push de tag, então
+# toda tag vX.Y.Z continua publicando.
 
 on:
   push:
     branches: [main]
     tags: ['v*']
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**/*.png"
+      - "docs/**/*.jpg"
+      - "docs/**/*.jpeg"
+      - "docs/**/*.webp"
+      - "docs/**/*.gif"
+      - "founder/**"
+      - "graphify-out/**"
   workflow_dispatch:
+
+# Dois merges seguidos na main: só a imagem do último é publicada.
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   REGISTRY: docker.io
@@ -32,6 +50,7 @@ jobs:
     # once DOCKERHUB_USERNAME and DOCKERHUB_TOKEN exist.
     if: ${{ vars.DOCKERHUB_ENABLED == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:

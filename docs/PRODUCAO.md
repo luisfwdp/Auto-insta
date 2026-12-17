@@ -205,7 +205,8 @@ issue de validação do MVP. Falha em qualquer etapa: pausar a campanha, coletar
 
 ## 9. Deploy, preview e rollback
 
-**Fluxo de mudança:** branch → PR em rascunho → CI (TypeScript + Database checks) → preview da
+**Fluxo de mudança:** branch → checks locais → PR em rascunho → pronto para revisão → CI
+(TypeScript and database checks, [ci.md](ci.md)) → preview da
 Vercel → revisão cruzada (Claude/Codex) e humana nas áreas críticas → merge manual → deploy
 automático de produção.
 
