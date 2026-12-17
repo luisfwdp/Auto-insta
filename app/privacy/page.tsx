@@ -15,7 +15,7 @@ export default function PrivacyPage() {
     <LegalShell
       title="Política de Privacidade"
       description="O PING CHAT ajuda criadores e negócios a responder comentários do Instagram com mensagens privadas, usando apenas a integração oficial da Meta."
-      updatedAt="27 de novembro de 2026"
+      updatedAt="29 de novembro de 2026"
     >
       <section>
         <h2 className="text-xl font-bold text-foreground">Quem somos</h2>
@@ -72,7 +72,23 @@ export default function PrivacyPage() {
       <section>
         <h2 className="text-xl font-bold text-foreground">Com quem compartilhamos</h2>
         <p className="mt-3">
-          Usamos fornecedores para operar o serviço, que tratam dados apenas na medida necessária: Meta (Instagram), Vercel (hospedagem), Supabase (banco de dados), Upstash (filas), Fly.io (processamento), Resend (e-mail) e Asaas (pagamentos). Alguns deles processam dados fora do Brasil.
+          Usamos fornecedores para operar o serviço, que tratam dados apenas na medida necessária: Meta (Instagram), Vercel (hospedagem), Supabase (banco de dados), Upstash (filas), Fly.io (processamento), Resend (e-mail) e Asaas (pagamentos). A Vercel também fornece a medição de audiência descrita abaixo. Alguns deles processam dados fora do Brasil.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="text-xl font-bold text-foreground">Cookies e medição de audiência</h2>
+        <p className="mt-3">
+          Usamos apenas cookies necessários para o serviço funcionar. Não usamos cookies de publicidade nem pixels de terceiros, por isso o site não mostra aviso de consentimento de cookies.
+        </p>
+        <ul className="mt-3 list-disc space-y-2 pl-5">
+          <li>Sessão de login: mantém você conectado depois de abrir o link enviado por e-mail, até a sessão expirar ou você sair.</li>
+          <li>Segurança do login e da conexão com o Instagram: cookies de curta duração que protegem contra falsificação de pedidos. Expiram em minutos ou ao fechar o navegador.</li>
+          <li>Idioma: guarda o idioma escolhido no site por até 1 ano.</li>
+          <li>Indicação: se você chegar por um link de indicação, guardamos o código por 30 dias para registrar a indicação na assinatura.</li>
+        </ul>
+        <p className="mt-3">
+          Medimos visitas com o Vercel Web Analytics, que não usa cookies e não identifica visitantes individualmente. Enviamos apenas o endereço da página, sem parâmetros, e não medimos páginas de convite nem formulários de campanha.
         </p>
       </section>
 

@@ -41,6 +41,21 @@ export default function LegalShell({
           {children}
         </div>
       </article>
+
+      <footer className="border-t border-border">
+        <div className="mx-auto max-w-3xl space-y-2 px-5 py-8 text-sm leading-6 text-foreground">
+          <p>PING CHAT é operado por Pereira Negócios Digitais LTDA, CNPJ 40.526.791/0001-02.</p>
+          <p>
+            Atendimento: <a className="underline" href="mailto:contato@pingchatbr.app">contato@pingchatbr.app</a>
+          </p>
+          <nav aria-label="Páginas legais" className="flex flex-wrap gap-x-4 gap-y-1">
+            <Link className="underline" href="/privacy">Privacidade</Link>
+            <Link className="underline" href="/terms">Termos</Link>
+            <Link className="underline" href="/data-deletion">Exclusão de dados</Link>
+            <Link className="underline" href="/pricing">Planos e preços</Link>
+          </nav>
+        </div>
+      </footer>
     </main>
   );
 }

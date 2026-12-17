@@ -11,7 +11,7 @@ export default function LanguageSwitcher() {
 
   return (
     <div className="space-y-1">
-      <label className="inline-flex items-center gap-2 text-sm text-muted">
+      <label className="inline-flex items-center gap-2 text-sm text-foreground">
         <span>{t("Language")}</span>
         <select
           value={locale}
