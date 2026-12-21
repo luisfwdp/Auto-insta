@@ -12,7 +12,8 @@ const schema = `lifetime_${suffix}`, backend = `lifetime_backend_${suffix}`, unt
 const state = vi.hoisted(() => ({ db: undefined as unknown as PrismaClient }));
 vi.mock("@/lib/db/client", () => ({ get prisma() { return state.db; } }));
 import { assertCommercialAccess, readLifetimeBillingStatus } from "../lib/billing/commercial-access";
-import { withCommercialAccountCapacity } from "../lib/billing/commercial-capacity";
+import { assertCommercialAccountUsable, withCommercialAccountCapacity } from "../lib/billing/commercial-capacity";
+import { UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID } from "../lib/billing/lifetime";
 import { reserveCommercialUsage, beginCommercialDispatch, finishCommercialDispatch } from "../lib/billing/commercial-usage";
 import { requestCheckout } from "../lib/billing/checkout";
 import { createAsaasClient } from "../lib/billing/asaas-client";
@@ -118,6 +119,17 @@ describe.skipIf(!url)("administrative lifetime license and runtime RLS", () => {
     await expect(withCommercialAccountCapacity("workspace-a", "ig_0", async () => "reconnected")).resolves.toBe("reconnected");
     await expect(withCommercialAccountCapacity("workspace-b", "ig_0", async () => null)).rejects.toMatchObject({ code: "COMMERCIAL_ACCESS_DENIED" });
   });
+  it("admits and dispatches accounts above ten only for an audited unlimited lifetime grant", async () => {
+    await admin.workspaceLifetimeAccess.update({ where: { workspaceId: "workspace-a" }, data: { planId: UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID } });
+    for (let i = 0; i < 12; i++) await withCommercialAccountCapacity("workspace-a", `unlimited_${i}`, tx => tx.instagramAccount.create({ data: {
+      workspaceId: "workspace-a", instagramId: `unlimited_${i}`, username: `fixture_${i}`, accessToken: "fixture",
+    } }));
+    expect(await admin.instagramAccount.count({ where: { workspaceId: "workspace-a" } })).toBe(12);
+    await expect(assertCommercialAccountUsable("workspace-a", "unlimited_11")).resolves.toBeUndefined();
+    await expect(assertCommercialAccountUsable("workspace-b", "unlimited_11")).rejects.toMatchObject({ code: "COMMERCIAL_ACCESS_DENIED" });
+    await expect(reserveCommercialUsage("workspace-a", "PUBLICATION", "still-metered", 1000)).resolves.toBeTruthy();
+    await expect(reserveCommercialUsage("workspace-a", "PUBLICATION", "above-publication-limit")).rejects.toMatchObject({ code: "COMMERCIAL_QUOTA_EXCEEDED" });
+  });
   it("meters lifetime dispatches idempotently and enforces monthly quotas without Asaas", async () => {
     vi.stubEnv("ASAAS_ENVIRONMENT", "unconfigured");
     const rows = await Promise.all(Array.from({ length: 10 }, () => reserveCommercialUsage("workspace-a", "DM", "same-intent", 30000)));
@@ -138,7 +150,7 @@ describe.skipIf(!url)("administrative lifetime license and runtime RLS", () => {
     const trialStartedAt = new Date(Date.now() - 60000), trialEndsAt = new Date(trialStartedAt.getTime() + 72 * 3600000);
     await admin.trialRedemption.create({ data: { ownerId: "owner-a", trialStartedAt, trialEndsAt } });
     await admin.workspaceBilling.createMany({ data: ["workspace-a", "workspace-b"].map(workspaceId => ({ workspaceId, trialStartedAt, trialEndsAt })) });
-    await admin.workspaceLifetimeAccess.create({ data: { id: grantId, workspaceId: "workspace-a", ownerId: "owner-a", planId: "agency-v1", grantedBy: "fixture", reason: "fixture", approvalReference: "fixture" } });
+    await admin.workspaceLifetimeAccess.create({ data: { id: grantId, workspaceId: "workspace-a", ownerId: "owner-a", planId: UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID, grantedBy: "fixture", reason: "fixture", approvalReference: "fixture" } });
     await admin.instagramAccount.create({ data: { workspaceId: "workspace-a", instagramId: "licensed-account", username: "licensed_fixture", accessToken: "fixture" } });
     await expect(withCommercialAccountCapacity("workspace-b", "trial-account", tx => tx.instagramAccount.create({ data: { workspaceId: "workspace-b", instagramId: "trial-account", username: "trial_fixture", accessToken: "fixture" } }))).resolves.toMatchObject({ workspaceId: "workspace-b" });
     await expect(withCommercialAccountCapacity("workspace-b", "extra-trial", async () => null)).rejects.toMatchObject({ code: "COMMERCIAL_ACCOUNT_LIMIT" });

@@ -19,7 +19,15 @@ o plano Agência atual permite 10 contas, 5 membros, 30 mil DMs, mil publicaçõ
 30 GB de armazenamento e 80 GB de transferência. Os contadores de uso medido
 têm janela mensal de calendário em America/Sao_Paulo. Armazenamento retido
 continua sujeito ao limite existente; transferência ainda não é medida, conforme
-o contrato comercial atual. Não há promessa de recurso ilimitado.
+o contrato comercial atual. Os planos ofertados não prometem recurso ilimitado.
+
+Uma modalidade administrativa separada, `agency-unlimited-accounts-v1`, pode
+remover **somente** o limite de contas Instagram de uma licença vitalícia
+revisada. Ela não é ofertada no checkout nem altera o plano Agência vendido.
+As cotas de membros, DMs, publicações, armazenamento e transferência permanecem
+iguais às do Agência. A API de uso representa a ausência de limite de contas
+como `accounts: null`. O runtime continua exigindo licença ativa, vínculo ao
+workspace/proprietário e propriedade da conta antes de qualquer envio.
 
 Reservas usam o ID imutável da concessão e o escopo `workspace-lifetime-v1`,
 separados de trial e Asaas. Reenvios conservam a idempotência existente. Jobs
@@ -61,6 +69,17 @@ publicar dados pessoais no PR. Aplicar uma vez e, ao repetir, verificar igualdad
 do vínculo e da auditoria antes de considerar a operação idempotente.
 O template aborta se restarem IDs ou textos de exemplo; preencher também um
 UUID próprio, operador, motivo e referência reais antes da revisão humana.
+
+Para ampliar uma licença já existente, implantar primeiro o código que reconhece
+`agency-unlimited-accounts-v1`. Depois, com revisão humana específica e em
+transação administrativa, confirmar workspace, proprietário, licença ativa,
+plano anterior `agency-v1` e ausência de suspensão. Registrar o plano anterior,
+novo plano, operador, motivo e referência de aprovação em `OperationalEvent`
+antes de atualizar o `planId`. O runtime não pode executar essa alteração.
+Não substituir o registro da licença nem alterar seus dados de concessão.
+Validar que a conta adicional conecta e pode ser usada; as outras cotas seguem
+inalteradas. Para reversão, registrar novo evento e voltar a `agency-v1`; as
+contas excedentes ficam armazenadas, porém sem acesso a envios até nova expansão.
 
 ## Rollback
 

@@ -13,6 +13,7 @@ export const billingStatusSchema = z.object({
   planId: planId.nullable().optional(), canCancelRenewal: z.boolean().optional(), cancellationPending: z.boolean().optional(),
 }).refine(value => !value.enabled || (value.status !== undefined && value.hasAccess !== undefined));
 const limits = z.object({ accounts: count, members: count, dms: count, publications: count, storageBytes: count, transferBytes: count });
+const usageLimits = limits.extend({ accounts: count.nullable() });
 export const billingPlansSchema = z.object({ plans: z.array(z.object({
   id: planId, name: z.string().min(1).max(100), amountCents: count.refine(value => value > 0), currency: z.literal("BRL"),
   interval: z.literal("MONTHLY"), trialDays: z.literal(3), cardRequiredForTrial: z.literal(false), quotas: limits,
@@ -20,7 +21,7 @@ export const billingPlansSchema = z.object({ plans: z.array(z.object({
 const counter = z.object({ consumed: count, reserved: count, limit: count });
 export const billingUsageSchema = z.discriminatedUnion("hasAccess", [
   z.object({ hasAccess: z.literal(false), code: z.string().max(64), limits: z.null(), counters: z.null() }),
-  z.object({ hasAccess: z.literal(true), kind: z.enum(["trial", "paid", "lifetime"]), periodStart: date, periodEnd: date, limits,
+  z.object({ hasAccess: z.literal(true), kind: z.enum(["trial", "paid", "lifetime"]), periodStart: date, periodEnd: date, limits: usageLimits,
     metering: z.object({ storage: z.literal("NOT_REPORTED"), transfer: z.literal("NOT_METERED") }),
     usageVisibility: z.enum(["OWNER_ONLY", "AVAILABLE"]),
     counters: z.object({ dms: counter, publications: counter, storage: z.null(), transfer: z.null() }).nullable(),

@@ -5,6 +5,7 @@ import { BillingError } from "./config";
 import type { CommercialEntitlement } from "./entitlements";
 import { isBillingEnabled } from "./trial";
 import { BILLING_PLAN_IDS } from "./catalog";
+import { UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID } from "./lifetime";
 
 type Tx = Prisma.TransactionClient;
 type ActiveEntitlement = Exclude<CommercialEntitlement, { status: "denied" }>;
@@ -30,7 +31,7 @@ function capacityScope(entitlement: ActiveEntitlement, workspaceId: string) {
   // Paid/licensed workspaces do not consume shared free-trial capacity.
   return { workspace: { ownerId: entitlement.subjectId, billing: { is: { status: "TRIALING" as const,
     trialStartedAt: entitlement.periodStart, trialEndsAt: entitlement.periodEnd,
-    NOT: { lifetimeAccess: { is: { ownerId: entitlement.subjectId, revokedAt: null, grantedAt: { lte: new Date() }, planId: { in: [...BILLING_PLAN_IDS] } } } },
+    NOT: { lifetimeAccess: { is: { ownerId: entitlement.subjectId, revokedAt: null, grantedAt: { lte: new Date() }, planId: { in: [...BILLING_PLAN_IDS, UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID] } } } },
   } } } };
 }
 
@@ -50,7 +51,8 @@ export async function withCommercialAccountCapacity<T>(workspaceId: string, inst
     const entitlement = await activeEntitlement(tx, workspaceId);
     const existing = await tx.instagramAccount.findUnique({ where: { instagramId }, select: { workspaceId: true } });
     if (existing && existing.workspaceId !== workspaceId) throw new BillingError("COMMERCIAL_ACCOUNT_NOT_AVAILABLE", 409);
-    if (!existing && await tx.instagramAccount.count({ where: capacityScope(entitlement, workspaceId) }) >= entitlement.limits.accounts) throw new BillingError("COMMERCIAL_ACCOUNT_LIMIT", 409);
+    if (!existing && entitlement.limits.accounts !== null
+      && await tx.instagramAccount.count({ where: capacityScope(entitlement, workspaceId) }) >= entitlement.limits.accounts) throw new BillingError("COMMERCIAL_ACCOUNT_LIMIT", 409);
     return write(tx);
   };
   return transaction ? run(transaction) : prisma.$transaction(run);
@@ -67,6 +69,7 @@ export async function assertCommercialAccountUsable(workspaceId: string, instagr
     const entitlement = await activeEntitlement(tx, workspaceId);
     const account = await tx.instagramAccount.findFirst({ where: { workspaceId, instagramId }, select: { id: true } });
     if (!account) throw new BillingError("COMMERCIAL_ACCOUNT_NOT_AVAILABLE", 404);
+    if (entitlement.limits.accounts === null) return;
     const allowed = await tx.instagramAccount.findMany({ where: capacityScope(entitlement, workspaceId), orderBy: [{ connectedAt: "asc" }, { id: "asc" }], take: entitlement.limits.accounts, select: { id: true } });
     if (!allowed.some(value => value.id === account.id)) throw new BillingError("COMMERCIAL_ACCOUNT_LIMIT", 409);
   });
