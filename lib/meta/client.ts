@@ -741,13 +741,39 @@ export async function getAssignedInstagramAccounts(
 ): Promise<Array<{ id: string; username: string }>> {
   const url = new URL(`${facebookGraphBase()}/me/assigned_instagram_accounts`);
   url.searchParams.set("fields", "id,username");
+  url.searchParams.set("limit", "100");
   url.searchParams.set("access_token", accessToken);
+  const accounts = new Map<string, { id: string; username: string }>();
+  const seenCursors = new Set<string>();
 
-  const response = await fetch(url.toString(), { cache: "no-store" });
-  const data = await handleResponse<{
-    data: Array<{ id: string; username: string }>;
-  }>(response);
-  return data.data;
+  // Meta paginates edges even when a page contains fewer items than `limit`.
+  // Rebuild each request on our fixed Graph endpoint instead of following the
+  // token-bearing `paging.next` URL returned by Meta.
+  // https://developers.facebook.com/docs/graph-api/results/#paging
+  for (let pageNumber = 0; pageNumber < 50; pageNumber += 1) {
+    const response = await fetch(url.toString(), { cache: "no-store" });
+    const page = await handleResponse<{
+      data: Array<{ id: string; username: string }>;
+      paging?: { next?: string; cursors?: { after?: string } };
+    }>(response);
+    for (const account of page.data) accounts.set(account.id, account);
+    if (!page.paging?.next) return [...accounts.values()];
+
+    let after = page.paging.cursors?.after;
+    if (!after) {
+      try {
+        after = new URL(page.paging.next).searchParams.get("after") ?? undefined;
+      } catch {
+        // An unreadable next link must not make the account list look complete.
+      }
+    }
+    if (!after || seenCursors.has(after)) {
+      throw new Error("Instagram assigned-account pagination is incomplete");
+    }
+    seenCursors.add(after);
+    url.searchParams.set("after", after);
+  }
+  throw new Error("Instagram assigned-account pagination exceeded its safety limit");
 }
 
 export interface AssignedInstagramAccountResolution {
