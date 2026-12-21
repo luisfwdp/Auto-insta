@@ -26,8 +26,10 @@ describe("audited lifetime access", () => {
     expect(decision).toMatchObject({ status: "lifetime", planId: UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID,
       limits: { accounts: null, members: 5, dms: 30000, publications: 1000, storageBytes: 30000000000, transferBytes: 80000000000 } });
     if (decision.status !== "lifetime") throw new Error("Expected lifetime fixture");
-    expect(billingUsageSchema.parse({ hasAccess: true, kind: "lifetime", periodStart: decision.periodStart.toISOString(), periodEnd: decision.periodEnd.toISOString(), limits: decision.limits,
-      usageVisibility: "AVAILABLE", counters: null, metering: { storage: "NOT_REPORTED", transfer: "NOT_METERED" } }).limits.accounts).toBeNull();
+    const usage = billingUsageSchema.parse({ hasAccess: true, kind: "lifetime", periodStart: decision.periodStart.toISOString(), periodEnd: decision.periodEnd.toISOString(), limits: decision.limits,
+      usageVisibility: "AVAILABLE", counters: null, metering: { storage: "NOT_REPORTED", transfer: "NOT_METERED" } });
+    if (!usage.hasAccess) throw new Error("Expected active usage fixture");
+    expect(usage.limits.accounts).toBeNull();
     expect(BILLING_PLANS["agency-v1"].accounts).toBe(10);
   });
   it.each([

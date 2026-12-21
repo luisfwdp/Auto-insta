@@ -70,8 +70,10 @@ do vínculo e da auditoria antes de considerar a operação idempotente.
 O template aborta se restarem IDs ou textos de exemplo; preencher também um
 UUID próprio, operador, motivo e referência reais antes da revisão humana.
 
-Para ampliar uma licença já existente, implantar primeiro o código que reconhece
-`agency-unlimited-accounts-v1`. Depois, com revisão humana específica e em
+Para ampliar uma licença já existente, aplicar primeiro a migração aditiva
+`20261221191500_lifetime_unlimited_account_plan` conforme o procedimento de
+produção, com revisão humana específica. Depois, implantar o código que reconhece
+`agency-unlimited-accounts-v1` na janela permitida. Em seguida, em
 transação administrativa, confirmar workspace, proprietário, licença ativa,
 plano anterior `agency-v1` e ausência de suspensão. Registrar o plano anterior,
 novo plano, operador, motivo e referência de aprovação em `OperationalEvent`
