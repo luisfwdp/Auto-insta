@@ -98,6 +98,49 @@ describe("Meta Unified Login", () => {
     );
   });
 
+  it("connects accounts beyond Meta's first assigned-account page", async () => {
+    const firstTen = Array.from({ length: 10 }, (_, index) => ({
+      id: `ig_${index + 1}`,
+      username: `authorized_${index + 1}`,
+    }));
+    respond({
+      data: firstTen,
+      paging: {
+        cursors: { after: "cursor_10" },
+        next: "https://graph.facebook.com/v26.0/me/assigned_instagram_accounts?after=cursor_10",
+      },
+    });
+    respond({ data: [firstTen[9], { id: "ig_11", username: "authorized_11" }] });
+
+    const accounts = await getAssignedInstagramAccounts("system-user-token");
+    expect(accounts).toHaveLength(11);
+    expect(accounts.at(-1)).toEqual({ id: "ig_11", username: "authorized_11" });
+    const firstRequest = new URL(fetchMock.mock.calls[0][0]);
+    const secondRequest = new URL(fetchMock.mock.calls[1][0]);
+    expect(firstRequest.searchParams.get("limit")).toBe("100");
+    expect(secondRequest.searchParams.get("after")).toBe("cursor_10");
+    expect(secondRequest.origin + secondRequest.pathname).toBe(
+      "https://graph.facebook.com/v26.0/me/assigned_instagram_accounts"
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails closed on a repeated assigned-account cursor", async () => {
+    respond({
+      data: [{ id: "ig_1", username: "authorized_1" }],
+      paging: { next: "https://graph.facebook.com/me/assigned_instagram_accounts?after=cursor_1" },
+    });
+    respond({
+      data: [],
+      paging: { next: "https://graph.facebook.com/me/assigned_instagram_accounts?after=cursor_1" },
+    });
+
+    await expect(getAssignedInstagramAccounts("system-user-token")).rejects.toThrow(
+      "pagination is incomplete"
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("retries an empty assigned-account response before succeeding", async () => {
     respond({ data: [] });
     respond({ data: [{ id: "ig_123", username: "authorized_account" }] });
