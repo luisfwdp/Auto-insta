@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BILLING_PLANS } from "../lib/billing/catalog";
 import { evaluateCommercialEntitlement, type CommercialEntitlementInput } from "../lib/billing/entitlements";
-import { commercialScopeKey, type LifetimeAccessSnapshot } from "../lib/billing/lifetime";
+import { commercialScopeKey, UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID, type LifetimeAccessSnapshot } from "../lib/billing/lifetime";
 import { billingStatusSchema, billingUsageSchema, createBrowserCheckout, BillingBrowserError } from "../lib/billing/browser-contract";
 
 const now = new Date("2027-03-15T12:00:00Z");
@@ -20,6 +20,17 @@ describe("audited lifetime access", () => {
       periodStart: new Date("2027-03-01T03:00:00Z"), periodEnd: new Date("2027-04-01T03:00:00Z") });
     expect(decision.limits).toEqual({ accounts: 10, members: 5, dms: 30000, publications: 1000, storageBytes: 30000000000, transferBytes: 80000000000 });
     expect(input().billing?.paidThrough).toBeNull();
+  });
+  it("allows an audited lifetime-only account expansion without changing other Agency quotas", () => {
+    const decision = evaluateCommercialEntitlement(input({ planId: UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID }), now);
+    expect(decision).toMatchObject({ status: "lifetime", planId: UNLIMITED_ACCOUNTS_LIFETIME_PLAN_ID,
+      limits: { accounts: null, members: 5, dms: 30000, publications: 1000, storageBytes: 30000000000, transferBytes: 80000000000 } });
+    if (decision.status !== "lifetime") throw new Error("Expected lifetime fixture");
+    const usage = billingUsageSchema.parse({ hasAccess: true, kind: "lifetime", periodStart: decision.periodStart.toISOString(), periodEnd: decision.periodEnd.toISOString(), limits: decision.limits,
+      usageVisibility: "AVAILABLE", counters: null, metering: { storage: "NOT_REPORTED", transfer: "NOT_METERED" } });
+    if (!usage.hasAccess) throw new Error("Expected active usage fixture");
+    expect(usage.limits.accounts).toBeNull();
+    expect(BILLING_PLANS["agency-v1"].accounts).toBe(10);
   });
   it.each([
     { workspaceId: "workspace-b" }, { ownerId: "owner-b" }, { id: "invalid" }, { planId: "__proto__" },

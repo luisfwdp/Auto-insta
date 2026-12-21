@@ -4,7 +4,8 @@ import { derivePaidAccess, monthlyInvoicePeriod, type FinancialPaymentRecord, ty
 import { evaluateLifetimeAccess, type LifetimeAccessSnapshot, type LifetimeEntitlement } from "./lifetime";
 
 export interface CommercialLimits {
-  accounts: number;
+  /** Null is reserved for an audited lifetime grant with no account cap. */
+  accounts: number | null;
   members: number;
   dms: number;
   publications: number;
